@@ -202,6 +202,7 @@ export default async function handler(req, res) {
         position: p.statistics?.[0]?.games?.position,
         rating: p.statistics?.[0]?.games?.rating,
         minutesPlayed: p.statistics?.[0]?.games?.minutes,
+        substitute: p.statistics?.[0]?.games?.substitute,
         goals: p.statistics?.[0]?.goals?.total,
         assists: p.statistics?.[0]?.goals?.assists,
         shots: p.statistics?.[0]?.shots?.total,
