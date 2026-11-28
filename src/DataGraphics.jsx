@@ -1451,7 +1451,19 @@ function PlayerRatingsGraphic() {
   };
 
   const teamData = data?.[selectedTeam];
-  const players = teamData?.players?.sort((a, b) => parseFloat(b.rating || 0) - parseFloat(a.rating || 0)) || [];
+  const players = teamData?.players ? [...teamData.players] : [];
+  const byRating = (a, b) => parseFloat(b.rating || 0) - parseFloat(a.rating || 0);
+  const sorted = [...players].sort(byRating);
+  // Starting XI grouped by position, then substitutes. If the feed has no starter/sub flag, everyone is listed by position.
+  const hasSubFlag = players.some(p => typeof p.substitute === "boolean");
+  const starters = hasSubFlag ? players.filter(p => !p.substitute) : players;
+  const subs = hasSubFlag ? players.filter(p => p.substitute) : [];
+  const posGroups = [["G", "Goalkeeper"], ["D", "Defenders"], ["M", "Midfielders"], ["F", "Forwards"]];
+  const sections = [
+    ...posGroups.map(([k, title]) => ({ title, players: starters.filter(p => p.position === k).sort(byRating) })),
+    { title: "Substitutes", sub: true, players: subs.sort(byRating) },
+  ].filter(sec => sec.players.length);
+  const ratingRgb = (r) => { const n = parseFloat(r); return !n ? "226,232,240" : n >= 8 ? "74,222,128" : n >= 7 ? "245,158,11" : n >= 6 ? "249,115,22" : "248,113,113"; };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -1483,34 +1495,54 @@ function PlayerRatingsGraphic() {
           </div>
 
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
-            <div style={{ padding: "44px 18px 18px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16, marginTop: 8 }}>
-                {teamData?.logo && <img src={teamData.logo} alt="" crossOrigin="anonymous" style={{ width: 32, height: 32, objectFit: "contain" }} />}
-                <div>
-                  <div style={{ fontSize: 17, fontWeight: 900, color: "#f0f0f0" }}>{teamData?.team}</div>
-                  <div style={{ fontSize: 13, color: "#e2e8f0" }}>Player Ratings</div>
-                </div>
+            <div style={{ padding: "52px 20px 18px" }}>
+              <div style={{ textAlign: "center", marginTop: 10 }}>
+                <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 4, textTransform: "uppercase", color: "#fbbf24" }}>Deep433 Players Rating</div>
+                <div style={{ height: 2, width: 64, margin: "10px auto 0", background: "linear-gradient(90deg,#4ade80,#fbbf24,#a855f7)", borderRadius: 2 }} />
               </div>
-              <div style={{ height: 1, background: "#1a1a2a", marginBottom: 12 }} />
-              {players.map((p, i) => (
-                <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: "1px solid #0f0f1a" }}>
-                  <div style={{ width: 24, textAlign: "center", fontSize: 14, color: "#e2e8f0", fontWeight: 700 }}>{i + 1}</div>
-                  {p.photo && <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 28, height: 28, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: "#f0f0f0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
-                    <div style={{ fontSize: 13, color: "#e2e8f0" }}>
-                      {p.position} · {p.minutesPlayed}'
-                      {p.goals ? ` · ⚽ ${p.goals}` : ""}
-                      {p.assists ? ` · 🎯 ${p.assists}` : ""}
-                      {p.yellowCards ? " · 🟨" : ""}
-                      {p.redCards ? " · 🟥" : ""}
-                    </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "16px 0 14px", padding: "12px 14px", borderRadius: 14, background: "rgba(251,191,36,0.07)", border: "1px solid rgba(251,191,36,0.28)" }}>
+                {teamData?.logo && <img src={teamData.logo} alt="" crossOrigin="anonymous" style={{ width: 44, height: 44, objectFit: "contain", flexShrink: 0 }} />}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 20, fontWeight: 900, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{teamData?.team}</div>
+                  <div style={{ fontSize: 12, color: "#cbd5e1", fontWeight: 600, marginTop: 2 }}>{selectedFixture ? `${selectedFixture.home} v ${selectedFixture.away}` : "Full-time ratings"}</div>
+                </div>
+                {sorted[0] && sorted[0].rating && (
+                  <div style={{ textAlign: "center", flexShrink: 0 }}>
+                    <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, color: "#fbbf24", textTransform: "uppercase" }}>Top</div>
+                    <div style={{ fontSize: 22, fontWeight: 900, color: "#fbbf24", lineHeight: 1.1 }}>{parseFloat(sorted[0].rating).toFixed(1)}</div>
                   </div>
-                  <div style={{ fontSize: 22, fontWeight: 900, color: ratingColor(p.rating), minWidth: 40, textAlign: "right" }}>
-                    {p.rating ? parseFloat(p.rating).toFixed(1) : "—"}
+                )}
+              </div>
+              {sections.map(sec => (
+                <div key={sec.title} style={{ marginBottom: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "8px 0 4px" }}>
+                    <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 2.5, textTransform: "uppercase", color: sec.sub ? "#94a3b8" : "#fbbf24", whiteSpace: "nowrap" }}>{sec.title}</div>
+                    <div style={{ flex: 1, height: 1, background: sec.sub ? "rgba(148,163,184,0.25)" : "rgba(251,191,36,0.3)" }} />
                   </div>
+                  {sec.players.map(p => {
+                    const c = ratingRgb(p.rating), top = p === sorted[0];
+                    return (
+                      <div key={p.name} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 8px", marginBottom: 3, borderRadius: 12, background: top ? "rgba(251,191,36,0.10)" : "rgba(255,255,255,0.03)", border: top ? "1px solid rgba(251,191,36,0.45)" : "1px solid rgba(255,255,255,0.05)", opacity: sec.sub ? 0.92 : 1 }}>
+                        {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 34, height: 34, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: top ? "2px solid #fbbf24" : "2px solid rgba(255,255,255,0.12)", boxSizing: "border-box" }} /> : <div style={{ width: 34, height: 34, flexShrink: 0 }} />}
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 15, fontWeight: 800, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{top ? "\u2B50 " : ""}{p.name}</div>
+                          <div style={{ fontSize: 12, color: "#cbd5e1", fontWeight: 600 }}>
+                            {p.minutesPlayed}'
+                            {p.goals ? ` · ⚽ ${p.goals}` : ""}
+                            {p.assists ? ` · 🎯 ${p.assists}` : ""}
+                            {p.yellowCards ? " · 🟨" : ""}
+                            {p.redCards ? " · 🟥" : ""}
+                          </div>
+                        </div>
+                        <div style={{ minWidth: 54, textAlign: "center", padding: "6px 0", borderRadius: 10, fontSize: 21, fontWeight: 900, color: ratingColor(p.rating), background: `rgba(${c},0.14)`, border: `1.5px solid rgba(${c},0.55)` }}>
+                          {p.rating ? parseFloat(p.rating).toFixed(1) : "—"}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ))}
+              <div style={{ textAlign: "center", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#94a3b8", marginTop: 4 }}>Deep433 rating · only on Deep433</div>
             </div>
           </GraphicCard>
           <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>
@@ -7945,7 +7977,7 @@ function ManOfMatchGraphic() {
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
                 <span style={{ fontSize: 12, color: "#e2e8f0", fontWeight: 700 }}>Card title</span>
                 <select value={motmTitle} onChange={e => setMotmTitle(e.target.value)} style={{ flex: 1, background: "#1a1a24", border: "1.5px solid #fbbf2440", borderRadius: 8, color: "#f0f0f0", fontSize: 14, padding: "8px 10px", outline: "none", fontFamily: "inherit" }}>
-                  <option value="motm">Man of the Match</option>
+                  <option value="motm">Highest Rated Player</option>
                   <option value="numbers">{selectedPlayer ? motmSurname(selectedPlayer.name) : "Player"} by the Numbers</option>
                   <option value="stats">{selectedPlayer ? motmSurname(selectedPlayer.name) : "Player"} Match Stats</option>
                 </select>
@@ -7978,7 +8010,7 @@ function ManOfMatchGraphic() {
             }}>
               <div style={{ position: "absolute", top: -90, left: "50%", marginLeft: -190, width: 380, height: 380, borderRadius: "50%", background: "radial-gradient(circle, rgba(251,191,36,0.28), transparent 65%)", pointerEvents: "none" }} />
               <div style={{ position: "relative" }}>
-                <div style={{ fontSize: motmTitle === "motm" ? 20 : 24, fontWeight: 900, textTransform: "uppercase", letterSpacing: motmTitle === "motm" ? 3 : 2, marginBottom: 4, color: "#fbbf24" }}>{motmTitle === "motm" ? "⭐ Man of the Match" : `${motmSurname(selectedPlayer.name)} ${motmTitle === "numbers" ? "by the Numbers" : "Match Stats"}`}</div>
+                <div style={{ fontSize: motmTitle === "motm" ? 20 : 24, fontWeight: 900, textTransform: "uppercase", letterSpacing: motmTitle === "motm" ? 3 : 2, marginBottom: 4, color: "#fbbf24" }}>{motmTitle === "motm" ? "⭐ Highest Rated Player" : `${motmSurname(selectedPlayer.name)} ${motmTitle === "numbers" ? "by the Numbers" : "Match Stats"}`}</div>
                 <div style={{ fontSize: 15, color: "#e2e8f0", fontWeight: 700, marginBottom: 3 }}>{selectedFixture.home} vs {selectedFixture.away}</div>
                 {selectedFixture.leagueLabel && <div style={{ fontSize: 12, color: "#a5b4fc", fontWeight: 800, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>{selectedFixture.leagueLabel}</div>}
 
@@ -14451,7 +14483,7 @@ function LabIcon({ name, size = 14 }) {
 
 // id -> [short pill label, icon, group]
 const LAB_META = {
-  match: ["Match Stats", "chart", "core"], matchh2h: ["H2H", "swords", "core"], motm: ["Man of the Match", "star", "core"],
+  match: ["Match Stats", "chart", "core"], matchh2h: ["H2H", "swords", "core"], motm: ["Highest Rated Player", "star", "core"],
   spotlight: ["Spotlight", "user", "core"], brilliant: ["Best", "sparkles", "core"], worst: ["Worst", "down", "core"],
   squaddepth: ["Squad Depth", "layers", "core"], leaguetable: ["League Table", "trophy", "core"],
   matchday: ["Matchday list", "list", "matches"], insights: ["Insights", "chart", "matches"], pitch: ["Pitch View", "grid", "matches"],
@@ -14556,7 +14588,7 @@ export default function DataGraphics({ history = [], supabase }) {
     { id: "curatedmatches", label: "📋 Curated Matches Cards" },
     { id: "h2h",      label: "🆚 Player H2H" },
     { id: "matchh2h", label: "📋 Match H2H" },
-    { id: "motm", label: "⭐ Man of the Match" },
+    { id: "motm", label: "⭐ Highest Rated Player" },
     { id: "spotlight", label: "📸 Player Spotlight" },
     { id: "brilliant", label: "✨ Brilliant Performances" },
     { id: "worst", label: "📉 Worst Performances" },
