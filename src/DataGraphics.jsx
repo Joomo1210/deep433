@@ -440,7 +440,7 @@ function StatRow({ label, home, away, icon }) {
 // Shared shell for every card. Dark cards get the Man of the Match look: warm dark background, soft gold glow behind the
 // header, brand accent bar and a gold ring around the logo. Everything is solid colour, gradient and box-shadow only,
 // because html2canvas (used for downloads) drops blur filters, gradient text and inset shadows.
-function GraphicCard({ children, cardRef, label, light = false, accent = "251,191,36" }) {
+function GraphicCard({ children, cardRef, label, light = false, accent = "251,191,36", maxW = 460 }) {
   return (
     <div>
       <div
@@ -454,7 +454,7 @@ function GraphicCard({ children, cardRef, label, light = false, accent = "251,19
           position: "relative",
           fontFamily: "'Inter',sans-serif",
           width: "100%",
-          maxWidth: typeof window !== "undefined" ? Math.min(460, window.innerWidth - 32) : 460,
+          maxWidth: typeof window !== "undefined" ? Math.min(maxW, window.innerWidth - 32) : maxW,
           margin: "0 auto",
         }}
       >
@@ -1494,55 +1494,63 @@ function PlayerRatingsGraphic() {
             ))}
           </div>
 
-          <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
-            <div style={{ padding: "52px 20px 18px" }}>
-              <div style={{ textAlign: "center", marginTop: 10 }}>
-                <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 4, textTransform: "uppercase", color: "#fbbf24" }}>Deep433 Players Rating</div>
-                <div style={{ height: 2, width: 64, margin: "10px auto 0", background: "linear-gradient(90deg,#4ade80,#fbbf24,#a855f7)", borderRadius: 2 }} />
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={600}>
+            <div style={{ padding: "52px 16px 14px" }}>
+              <div style={{ textAlign: "center", marginTop: 8 }}>
+                <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: 4, textTransform: "uppercase", color: "#fbbf24" }}>Deep433 Players Rating</div>
+                <div style={{ height: 2, width: 64, margin: "9px auto 0", background: "linear-gradient(90deg,#4ade80,#fbbf24,#a855f7)", borderRadius: 2 }} />
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "16px 0 14px", padding: "12px 14px", borderRadius: 14, background: "rgba(251,191,36,0.07)", border: "1px solid rgba(251,191,36,0.28)" }}>
-                {teamData?.logo && <img src={teamData.logo} alt="" crossOrigin="anonymous" style={{ width: 44, height: 44, objectFit: "contain", flexShrink: 0 }} />}
+              <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "14px 0 10px" }}>
+                {teamData?.logo && <img src={teamData.logo} alt="" crossOrigin="anonymous" style={{ width: 36, height: 36, objectFit: "contain", flexShrink: 0 }} />}
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 20, fontWeight: 900, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{teamData?.team}</div>
-                  <div style={{ fontSize: 12, color: "#cbd5e1", fontWeight: 600, marginTop: 2 }}>{selectedFixture ? `${selectedFixture.home} v ${selectedFixture.away}` : "Full-time ratings"}</div>
+                  <div style={{ fontSize: 18, fontWeight: 900, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{teamData?.team}</div>
+                  <div style={{ fontSize: 12, color: "#cbd5e1", fontWeight: 600 }}>{selectedFixture ? `${selectedFixture.home} v ${selectedFixture.away}` : "Full-time ratings"}</div>
                 </div>
-                {sorted[0] && sorted[0].rating && (
-                  <div style={{ textAlign: "center", flexShrink: 0 }}>
-                    <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, color: "#fbbf24", textTransform: "uppercase" }}>Top</div>
-                    <div style={{ fontSize: 22, fontWeight: 900, color: "#fbbf24", lineHeight: 1.1 }}>{parseFloat(sorted[0].rating).toFixed(1)}</div>
-                  </div>
-                )}
               </div>
+              {sorted[0] && sorted[0].rating && (
+                <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", marginBottom: 12, borderRadius: 16, background: "linear-gradient(135deg,#fde047,#facc15 55%,#eab308)", boxShadow: "0 0 0 2px rgba(253,224,71,0.35), 0 6px 22px rgba(250,204,21,0.35)" }}>
+                  {sorted[0].photo ? <img src={sorted[0].photo} alt="" crossOrigin="anonymous" style={{ width: 54, height: 54, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "3px solid #1a1400", boxSizing: "border-box" }} /> : <div style={{ width: 54, height: 54, flexShrink: 0 }} />}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 2.5, textTransform: "uppercase", color: "#422006" }}>{"\u2B50"} Highest Rated</div>
+                    <div style={{ fontSize: 21, fontWeight: 900, color: "#1a1400", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", lineHeight: 1.15 }}>{sorted[0].name}</div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: "#422006" }}>{sorted[0].minutesPlayed}'{sorted[0].goals ? ` · \u26BD ${sorted[0].goals}` : ""}{sorted[0].assists ? ` · \uD83C\uDFAF ${sorted[0].assists}` : ""}</div>
+                  </div>
+                  <div style={{ fontSize: 46, fontWeight: 900, color: "#1a1400", lineHeight: 1, letterSpacing: -1 }}>{parseFloat(sorted[0].rating).toFixed(1)}</div>
+                </div>
+              )}
               {sections.map(sec => (
-                <div key={sec.title} style={{ marginBottom: 10 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "8px 0 4px" }}>
+                <div key={sec.title} style={{ marginBottom: 6 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "6px 0 5px" }}>
                     <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 2.5, textTransform: "uppercase", color: sec.sub ? "#94a3b8" : "#fbbf24", whiteSpace: "nowrap" }}>{sec.title}</div>
                     <div style={{ flex: 1, height: 1, background: sec.sub ? "rgba(148,163,184,0.25)" : "rgba(251,191,36,0.3)" }} />
                   </div>
-                  {sec.players.map(p => {
-                    const c = ratingRgb(p.rating), top = p === sorted[0];
-                    return (
-                      <div key={p.name} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 8px", marginBottom: 3, borderRadius: 12, background: top ? "rgba(251,191,36,0.10)" : "rgba(255,255,255,0.03)", border: top ? "1px solid rgba(251,191,36,0.45)" : "1px solid rgba(255,255,255,0.05)", opacity: sec.sub ? 0.92 : 1 }}>
-                        {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 34, height: 34, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: top ? "2px solid #fbbf24" : "2px solid rgba(255,255,255,0.12)", boxSizing: "border-box" }} /> : <div style={{ width: 34, height: 34, flexShrink: 0 }} />}
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 15, fontWeight: 800, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{top ? "\u2B50 " : ""}{p.name}</div>
-                          <div style={{ fontSize: 12, color: "#cbd5e1", fontWeight: 600 }}>
-                            {p.minutesPlayed}'
-                            {p.goals ? ` · ⚽ ${p.goals}` : ""}
-                            {p.assists ? ` · 🎯 ${p.assists}` : ""}
-                            {p.yellowCards ? " · 🟨" : ""}
-                            {p.redCards ? " · 🟥" : ""}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                    {sec.players.map(p => {
+                      const c = ratingRgb(p.rating), top = p === sorted[0];
+                      const single = sec.players.length === 1;
+                      return (
+                        <div key={p.name} style={{ width: single ? "100%" : "calc(50% - 2.5px)", boxSizing: "border-box", display: "flex", alignItems: "center", gap: 7, padding: "5px 7px", borderRadius: 11, background: top ? "rgba(250,204,21,0.22)" : "rgba(255,255,255,0.04)", border: top ? "1.5px solid #facc15" : "1px solid rgba(255,255,255,0.06)" }}>
+                          {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 28, height: 28, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: top ? "2px solid #facc15" : "2px solid rgba(255,255,255,0.12)", boxSizing: "border-box" }} /> : <div style={{ width: 28, height: 28, flexShrink: 0 }} />}
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 13, fontWeight: 800, color: top ? "#fde047" : "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
+                            <div style={{ fontSize: 10.5, color: "#cbd5e1", fontWeight: 600, whiteSpace: "nowrap" }}>
+                              {p.minutesPlayed}'
+                              {p.goals ? ` · ⚽${p.goals}` : ""}
+                              {p.assists ? ` · 🎯${p.assists}` : ""}
+                              {p.yellowCards ? " · 🟨" : ""}
+                              {p.redCards ? " · 🟥" : ""}
+                            </div>
+                          </div>
+                          <div style={{ minWidth: 42, textAlign: "center", padding: "4px 0", borderRadius: 9, fontSize: 17, fontWeight: 900, color: top ? "#1a1400" : ratingColor(p.rating), background: top ? "#facc15" : `rgba(${c},0.14)`, border: top ? "1.5px solid #facc15" : `1.5px solid rgba(${c},0.55)` }}>
+                            {p.rating ? parseFloat(p.rating).toFixed(1) : "—"}
                           </div>
                         </div>
-                        <div style={{ minWidth: 54, textAlign: "center", padding: "6px 0", borderRadius: 10, fontSize: 21, fontWeight: 900, color: ratingColor(p.rating), background: `rgba(${c},0.14)`, border: `1.5px solid rgba(${c},0.55)` }}>
-                          {p.rating ? parseFloat(p.rating).toFixed(1) : "—"}
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
               ))}
-              <div style={{ textAlign: "center", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#94a3b8", marginTop: 4 }}>Deep433 rating · only on Deep433</div>
+              <div style={{ textAlign: "center", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#94a3b8", marginTop: 6 }}>Deep433 rating · only on Deep433</div>
             </div>
           </GraphicCard>
           <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>
