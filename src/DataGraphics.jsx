@@ -1567,6 +1567,135 @@ function PlayerRatingsGraphic() {
   );
 }
 
+// ─── COMBINED XI ──────────────────────────────────────────────────────────────
+// The best eleven from two teams, picked by season league rating and laid out on a pitch.
+const CXI_FORMATIONS = { "4-3-3": [4, 3, 3], "4-4-2": [4, 4, 2], "3-5-2": [3, 5, 2], "3-4-3": [3, 4, 3] };
+function cxiRowXs(n) { return Array.from({ length: n }, (_, i) => ((i + 1) / (n + 1)) * 100); }
+function cxiPick(players, formation, minMinutes) {
+  const [d, m, f] = CXI_FORMATIONS[formation];
+  const ok = players.filter(p => p.rating && p.minutes >= minMinutes);
+  const best = (pos, n) => ok.filter(p => p.position === pos).sort((a, b) => b.rating - a.rating).slice(0, n);
+  // Rows run left to right; the highest rated sit in the middle so the shape looks balanced.
+  const centreOut = (arr) => { const out = []; arr.forEach((p, i) => (i % 2 ? out.unshift(p) : out.push(p))); return out; };
+  return [
+    best("Goalkeeper", 1),
+    centreOut(best("Defender", d)),
+    centreOut(best("Midfielder", m)),
+    centreOut(best("Attacker", f)),
+  ];
+}
+function CombinedXIGraphic() {
+  const cardRef = useRef(null);
+  const [fx, setFx] = useState(null);
+  const [squads, setSquads] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [formation, setFormation] = useState("4-3-3");
+  const [minMinutes, setMinMinutes] = useState(270);
+  const [downloading, setDownloading] = useState(false);
+
+  const load = async (f) => {
+    setLoading(true); setError(""); setSquads(null);
+    try {
+      if (!f.homeId || !f.awayId) throw new Error("This fixture list has no team ids yet. Deploy the updated fixtures.js and reload.");
+      const get = (id) => fetch(`/api/team-stats?mode=squadratings&leagueId=${f.leagueId}&teamId=${id}`).then(r => r.json());
+      const [h, a] = await Promise.all([get(f.homeId), get(f.awayId)]);
+      if (!h.players?.length || !a.players?.length) throw new Error("No player ratings found for one of the teams yet.");
+      setSquads({ home: h.players, away: a.players, season: h.season });
+    } catch (e) { setError(e.message); }
+    setLoading(false);
+  };
+
+  const download = async () => {
+    setDownloading(true);
+    try { await downloadCardImage(cardRef.current, `deep433-combined-xi-${fx?.home}-v-${fx?.away}.png`); } catch { alert("Download failed"); }
+    setDownloading(false);
+  };
+
+  const clean = (n) => String(n || "").replace(/&apos;|&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  const tag = (list, side) => list.map(p => ({ ...p, name: clean(p.name), side }));
+  const all = squads ? [...tag(squads.home, "home"), ...tag(squads.away, "away")] : [];
+  const rows = squads ? cxiPick(all, formation, minMinutes) : [];
+  const picked = rows.flat();
+  const topRating = picked.length ? Math.max(...picked.map(p => p.rating)) : 0;
+  const homeCount = picked.filter(p => p.side === "home").length;
+  const COL = { home: "#4ade80", away: "#fbbf24" };
+  const rowY = [88, 67, 45, 21];
+  const season = squads?.season ? `${squads.season}/${String(Number(squads.season) + 1).slice(2)}` : "";
+  const sel = { background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontFamily: "inherit", fontSize: 14, padding: "8px 10px" };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {!fx ? (
+        <FixturePicker onSelect={(f) => { setFx(f); load(f); }} />
+      ) : (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#13131f", borderRadius: 8, padding: "10px 14px" }}>
+          <span style={{ fontSize: 16, fontWeight: 700, color: "#f0f0f0" }}>{fx.home} vs {fx.away}</span>
+          <button onClick={() => { setFx(null); setSquads(null); setError(""); }} style={{ background: "none", border: "1px solid #2a2a3a", borderRadius: 6, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 14, padding: "4px 10px" }}>Change</button>
+        </div>
+      )}
+      {loading && <div style={{ color: "#e2e8f0", fontSize: 15 }}>Loading season ratings for both squads...</div>}
+      {error && <div style={{ color: "#f87171", fontSize: 15 }}>{error}</div>}
+      {squads && (
+        <>
+          <div style={{ display: "flex", gap: 8 }}>
+            <select value={formation} onChange={e => setFormation(e.target.value)} style={{ ...sel, flex: 1 }}>
+              {Object.keys(CXI_FORMATIONS).map(k => <option key={k} value={k}>{k}</option>)}
+            </select>
+            <select value={minMinutes} onChange={e => setMinMinutes(Number(e.target.value))} style={{ ...sel, flex: 1 }}>
+              <option value={90}>Min 90 minutes</option>
+              <option value={270}>Min 270 minutes</option>
+              <option value={450}>Min 450 minutes</option>
+              <option value={720}>Min 720 minutes</option>
+            </select>
+          </div>
+          {picked.length < 11 && <div style={{ color: "#fbbf24", fontSize: 13 }}>Only {picked.length} players meet the minutes filter for this shape. Lower the minutes or change the formation.</div>}
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={600}>
+            <div style={{ padding: "52px 14px 14px" }}>
+              <div style={{ textAlign: "center", marginTop: 8 }}>
+                <div style={{ fontSize: 24, fontWeight: 900, letterSpacing: 5, textTransform: "uppercase", color: "#fbbf24" }}>Combined XI</div>
+                <div style={{ fontSize: 17, fontWeight: 800, color: "#f8fafc", marginTop: 6 }}>{fx?.home} v {fx?.away}</div>
+                <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 2, color: "#94a3b8", textTransform: "uppercase", marginTop: 3 }}>{season} league ratings</div>
+              </div>
+              <div style={{ position: "relative", width: "100%", aspectRatio: "0.92", marginTop: 14, borderRadius: 14, overflow: "hidden", background: "linear-gradient(180deg,#0f3d22 0%,#0b2f1b 50%,#0f3d22 100%)", border: "1.5px solid rgba(255,255,255,0.18)", boxSizing: "border-box" }}>
+                <div style={{ position: "absolute", left: "4%", right: "4%", top: "3%", bottom: "3%", border: "1.5px solid rgba(255,255,255,0.22)", boxSizing: "border-box" }} />
+                <div style={{ position: "absolute", left: "4%", right: "4%", top: "50%", height: 0, borderTop: "1.5px solid rgba(255,255,255,0.22)" }} />
+                <div style={{ position: "absolute", left: "50%", top: "50%", width: "26%", aspectRatio: "1", marginLeft: "-13%", marginTop: "-13%", borderRadius: "50%", border: "1.5px solid rgba(255,255,255,0.22)", boxSizing: "border-box" }} />
+                <div style={{ position: "absolute", left: "28%", right: "28%", top: "3%", height: "14%", border: "1.5px solid rgba(255,255,255,0.22)", borderTop: "none", boxSizing: "border-box" }} />
+                <div style={{ position: "absolute", left: "28%", right: "28%", bottom: "3%", height: "14%", border: "1.5px solid rgba(255,255,255,0.22)", borderBottom: "none", boxSizing: "border-box" }} />
+                {rows.map((row, ri) => cxiRowXs(row.length).map((x, pi) => {
+                  const p = row[pi]; if (!p) return null;
+                  const top = p.rating === topRating, c = COL[p.side];
+                  return (
+                    <div key={p.id || p.name} style={{ position: "absolute", left: `${x}%`, top: `${rowY[ri]}%`, width: 86, marginLeft: -43, marginTop: -38, textAlign: "center" }}>
+                      {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 46, height: 46, borderRadius: "50%", objectFit: "cover", border: `3px solid ${top ? "#facc15" : c}`, boxSizing: "border-box", background: "#0a0f0a", boxShadow: top ? "0 0 0 3px rgba(250,204,21,0.35)" : "none" }} /> : <div style={{ width: 46, height: 46, borderRadius: "50%", border: `3px solid ${c}`, boxSizing: "border-box", margin: "0 auto", background: "#0a0f0a" }} />}
+                      <div style={{ fontSize: 11, fontWeight: 900, color: top ? "#fde047" : "#f8fafc", textTransform: "uppercase", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textShadow: "0 1px 2px #000" }}>{motmSurname(p.name)}</div>
+                      <div style={{ display: "inline-block", marginTop: 2, padding: "1px 7px", borderRadius: 6, fontSize: 12, fontWeight: 900, color: top ? "#1a1400" : "#f8fafc", background: top ? "#facc15" : "rgba(5,10,8,0.85)", border: `1.5px solid ${top ? "#facc15" : c}` }}>{p.rating.toFixed(2)}</div>
+                    </div>
+                  );
+                }))}
+              </div>
+              <div style={{ display: "flex", justifyContent: "center", gap: 18, marginTop: 12, flexWrap: "wrap" }}>
+                {[["home", fx?.home, fx?.homeLogo, homeCount], ["away", fx?.away, fx?.awayLogo, picked.length - homeCount]].map(([side, name, logo, n]) => (
+                  <div key={side} style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    <div style={{ width: 12, height: 12, borderRadius: "50%", background: COL[side] }} />
+                    {logo && <img src={logo} alt="" crossOrigin="anonymous" style={{ width: 20, height: 20, objectFit: "contain" }} />}
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#f8fafc" }}>{name} ({n})</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ textAlign: "center", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#94a3b8", marginTop: 10 }}>Deep433 rating · only on Deep433</div>
+            </div>
+          </GraphicCard>
+          <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>
+            {downloading ? "Generating..." : "⬇ Download PNG"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─── TOP SCORERS GRAPHIC ─────────────────────────────────────────────────────
 function TopScorersGraphic() {
   const cardRef = useRef(null);
@@ -14500,7 +14629,7 @@ const LAB_META = {
   teamnews: ["Team News", "list", "matches"], predictedlineup: ["Predicted XI", "list", "matches"], halftime: ["Halftime", "clock", "matches"],
   timing: ["Goal Timing", "clock", "matches"], fixtureresults: ["Fixtures", "calendar", "matches"], watchalong: ["Listen Along", "mic", "matches"],
   beyondscoresheet: ["Beyond Scoresheet", "target", "matches"], recap: ["Recap", "list", "matches"], bracket: ["Bracket", "trophy", "matches"],
-  h2h: ["Player H2H", "swords", "players"], player: ["Ratings", "star", "players"], playertrajectory: ["Trajectory", "chart", "players"],
+  h2h: ["Player H2H", "swords", "players"], combinedxi: ["Combined XI", "star", "matches"], player: ["Ratings", "star", "players"], playertrajectory: ["Trajectory", "chart", "players"],
   glove: ["Golden Glove", "shield", "players"], gameweekrating: ["GW Rating", "star", "players"], valuation: ["Valuation", "target", "players"],
   transfer: ["Transfer Fit", "swap", "players"], transferalert: ["Transfer Alerts", "swap", "players"], euroassists: ["Europe Players", "target", "players"],
   teamofweek: ["Team of Week", "star", "players"], percentileradar: ["Percentile Radar", "target", "players"], positionradar: ["Position Radar", "target", "players"],
@@ -14617,6 +14746,7 @@ export default function DataGraphics({ history = [], supabase }) {
     { id: "statboard", label: "📊 Stat of the day" },
     { id: "playerboard", label: "🧑 Player stat of the day" },
     { id: "player",   label: "⭐ Player Ratings" },
+    { id: "combinedxi", label: "🧩 Combined XI" },
     { id: "top",      label: "🥇 Leaderboard" },
     { id: "team",     label: "🛡 Team Stats" },
     { id: "teamcompare", label: "⚔️ Team Compare" },
@@ -14692,6 +14822,7 @@ export default function DataGraphics({ history = [], supabase }) {
       {activeSection === "statboard" && <StatBoardGraphic />}
       {activeSection === "playerboard" && <PlayerBoardGraphic />}
       {activeSection === "player"   && <PlayerRatingsGraphic />}
+      {activeSection === "combinedxi" && <CombinedXIGraphic />}
       {activeSection === "top"      && <TopScorersGraphic />}
       {activeSection === "team"     && <TeamStatsGraphic />}
       {activeSection === "teamcompare" && <TeamStatsCompareGraphic />}
