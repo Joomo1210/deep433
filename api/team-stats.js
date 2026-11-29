@@ -12,6 +12,10 @@ const LEAGUE_MAP = {
   bundesliga:  { id: 78,  season: 2026 },
   ligue1:      { id: 61,  season: 2026 },
   ucl:         { id: 2,   season: 2026 },
+  uel:         { id: 3,   season: 2026 },
+  facup:       { id: 45,  season: 2026 },
+  copadelrey:  { id: 143, season: 2026 },
+  uefanationsleague: { id: 5, season: 2026 },
   // Second-tier leagues — confirmed directly from API dashboard.
   // Useful for pulling promoted teams' last-season (second-division)
   // performance data before their top-flight numbers exist.
@@ -370,6 +374,40 @@ export default async function handler(req, res) {
       return res.status(200).json({ teams });
     } catch (err) {
       return res.status(200).json({ teams: [], error: err.message });
+    }
+  }
+
+  // ── Season league ratings for a whole squad (for the Combined XI card) ──
+  // leagueId is one of our league keys; season comes from that league's entry.
+  if (mode === "squadratings") {
+    const lg = LEAGUE_MAP[leagueId];
+    if (!teamId || !lg) return res.status(400).json({ error: "teamId and a valid leagueId required" });
+    try {
+      const season = req.query.season || lg.season;
+      const out = [];
+      let teamInfo = null;
+      for (let page = 1; page <= 4; page++) {
+        const r = await fetch(`https://v3.football.api-sports.io/players?team=${teamId}&league=${lg.id}&season=${season}&page=${page}`, {
+          headers: { "x-apisports-key": apiKey }
+        });
+        const d = await r.json();
+        for (const row of d.response || []) {
+          const st = (row.statistics || []).find(x => x.league?.id === lg.id) || row.statistics?.[0];
+          if (!st) continue;
+          teamInfo = teamInfo || st.team;
+          out.push({
+            id: row.player?.id, name: row.player?.name, photo: row.player?.photo,
+            position: st.games?.position,
+            rating: st.games?.rating ? parseFloat(st.games.rating) : null,
+            apps: st.games?.appearences || 0, minutes: st.games?.minutes || 0,
+            goals: st.goals?.total || 0, assists: st.goals?.assists || 0,
+          });
+        }
+        if (!d.paging || page >= (d.paging.total || 1)) break;
+      }
+      return res.status(200).json({ players: out, team: teamInfo, season });
+    } catch (err) {
+      return res.status(200).json({ players: [], error: err.message });
     }
   }
 
