@@ -1451,7 +1451,9 @@ function PlayerRatingsGraphic() {
   };
 
   const teamData = data?.[selectedTeam];
-  const players = teamData?.players ? [...teamData.players] : [];
+  // The feed can return names with HTML entities (e.g. O&apos;Shea), so tidy them before drawing.
+  const cleanName = (n) => String(n || "").replace(/&apos;|&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  const players = teamData?.players ? teamData.players.map(p => ({ ...p, name: cleanName(p.name) })) : [];
   const byRating = (a, b) => parseFloat(b.rating || 0) - parseFloat(a.rating || 0);
   const sorted = [...players].sort(byRating);
   // Starting XI grouped by position, then substitutes. If the feed has no starter/sub flag, everyone is listed by position.
@@ -5225,7 +5227,7 @@ function CuratedMatchesGraphic({ supabase }) {
         const scale = typeof window !== "undefined" ? Math.min(1, (window.innerWidth - 32) / 1080) : 0.4;
         const common = { groups, partNo: ci + 1, partTotal: cards.length, startNo, count: card.length, title: (title || "Curated Matches").toUpperCase(), tzLabel, eyebrow, crests, timeOf,
           // Only the Daily board says who wins on the card, and never an amount.
-          winNote: source === "daily" ? "First two win" : "",
+          winNote: source === "daily" ? "One winner takes all, check Telegram for details" : "",
           bonus: ci === 0 && bonusOn && bonusHome && bonusAway ? { home: bonusHome, away: bonusAway, when: bonusWhen, closes: bonusCloses } : null };
         return (
           <div key={ci}>
