@@ -1571,18 +1571,28 @@ function PlayerRatingsGraphic() {
 // The best eleven from two teams, picked by season league rating and laid out on a pitch.
 const CXI_FORMATIONS = { "4-3-3": [4, 3, 3], "4-4-2": [4, 4, 2], "3-5-2": [3, 5, 2], "3-4-3": [3, 4, 3] };
 function cxiRowXs(n) { return Array.from({ length: n }, (_, i) => ((i + 1) / (n + 1)) * 100); }
-function cxiPick(players, formation, minMinutes) {
+function cxiPick(players, formation, minMinutes, excludeIds = []) {
   const [d, m, f] = CXI_FORMATIONS[formation];
-  const ok = players.filter(p => p.rating && p.minutes >= minMinutes);
-  const best = (pos, n) => ok.filter(p => p.position === pos).sort((a, b) => b.rating - a.rating).slice(0, n);
+  const ok = players.filter(p => p.rating && p.minutes >= minMinutes && !excludeIds.includes(p.id));
+  const used = new Set();
+  const take = (pos, n) => {
+    const got = ok.filter(p => p.position === pos && !used.has(p.id)).sort((x, y) => y.rating - x.rating).slice(0, n);
+    got.forEach(p => used.add(p.id));
+    return got;
+  };
+  const rows = [take("Goalkeeper", 1), take("Defender", d), take("Midfielder", m), take("Attacker", f)];
+  const need = [1, d, m, f];
+  // If a position is short of players, the best remaining outfield players fill the gap.
+  [3, 2, 1].forEach(ri => {
+    while (rows[ri].length < need[ri]) {
+      const next = ok.filter(p => p.position !== "Goalkeeper" && !used.has(p.id)).sort((x, y) => y.rating - x.rating)[0];
+      if (!next) break;
+      used.add(next.id); rows[ri].push(next);
+    }
+  });
   // Rows run left to right; the highest rated sit in the middle so the shape looks balanced.
-  const centreOut = (arr) => { const out = []; arr.forEach((p, i) => (i % 2 ? out.unshift(p) : out.push(p))); return out; };
-  return [
-    best("Goalkeeper", 1),
-    centreOut(best("Defender", d)),
-    centreOut(best("Midfielder", m)),
-    centreOut(best("Attacker", f)),
-  ];
+  const centreOut = (arr) => { const out = []; arr.sort((x, y) => y.rating - x.rating).forEach((p, i) => (i % 2 ? out.unshift(p) : out.push(p))); return out; };
+  return [rows[0], centreOut(rows[1]), centreOut(rows[2]), centreOut(rows[3])];
 }
 function CombinedXIGraphic() {
   const cardRef = useRef(null);
@@ -1592,10 +1602,11 @@ function CombinedXIGraphic() {
   const [error, setError] = useState("");
   const [formation, setFormation] = useState("4-3-3");
   const [minMinutes, setMinMinutes] = useState(270);
+  const [manual, setManual] = useState({}); // slot key "row-slot" -> player id picked by hand
   const [downloading, setDownloading] = useState(false);
 
   const load = async (f) => {
-    setLoading(true); setError(""); setSquads(null);
+    setLoading(true); setError(""); setSquads(null); setManual({});
     try {
       if (!f.homeId || !f.awayId) throw new Error("This fixture list has no team ids yet. Deploy the updated fixtures.js and reload.");
       const get = (id) => fetch(`/api/team-stats?mode=squadratings&leagueId=${f.leagueId}&teamId=${id}`).then(r => r.json());
@@ -1615,7 +1626,14 @@ function CombinedXIGraphic() {
   const clean = (n) => String(n || "").replace(/&apos;|&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
   const tag = (list, side) => list.map(p => ({ ...p, name: clean(p.name), side }));
   const all = squads ? [...tag(squads.home, "home"), ...tag(squads.away, "away")] : [];
-  const rows = squads ? cxiPick(all, formation, minMinutes) : [];
+  const manualIds = Object.values(manual).map(Number);
+  const autoRows = squads ? cxiPick(all, formation, minMinutes, manualIds) : [];
+  const rows = autoRows.map((row, ri) => row.map((p, pi) => {
+    const id = manual[`${ri}-${pi}`];
+    return id ? (all.find(x => String(x.id) === String(id)) || p) : p;
+  }));
+  const pool = [...all].filter(p => p.rating && p.minutes > 0).sort((x, y) => (x.side === y.side ? 0 : x.side === "home" ? -1 : 1) || String(x.position).localeCompare(String(y.position)) || y.rating - x.rating);
+  const rowLabels = ["Goalkeeper", "Defenders", "Midfielders", "Forwards"];
   const picked = rows.flat();
   const topRating = picked.length ? Math.max(...picked.map(p => p.rating)) : 0;
   const homeCount = picked.filter(p => p.side === "home").length;
@@ -1649,6 +1667,21 @@ function CombinedXIGraphic() {
               <option value={720}>Min 720 minutes</option>
             </select>
           </div>
+          <details style={{ background: "#13131f", borderRadius: 8, padding: "8px 12px" }}>
+            <summary style={{ cursor: "pointer", color: "#e2e8f0", fontSize: 14, fontWeight: 700 }}>Change players by hand</summary>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
+              {rows.map((row, ri) => row.map((p, pi) => (
+                <div key={`${ri}-${pi}`} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <div style={{ width: 84, fontSize: 12, color: "#94a3b8", fontWeight: 700 }}>{rowLabels[ri]}</div>
+                  <select value={manual[`${ri}-${pi}`] || ""} onChange={e => setManual(m => { const n = { ...m }; if (e.target.value) n[`${ri}-${pi}`] = e.target.value; else delete n[`${ri}-${pi}`]; return n; })} style={{ ...sel, flex: 1, fontSize: 13, padding: "6px 8px" }}>
+                    <option value="">Auto: {motmSurname(autoRows[ri][pi]?.name || "")} {autoRows[ri][pi] ? autoRows[ri][pi].rating.toFixed(2) : ""}</option>
+                    {pool.map(x => <option key={x.id} value={x.id}>{motmSurname(x.name)} · {String(x.position || "").slice(0, 3)} · {x.rating.toFixed(2)} ({x.side === "home" ? fx?.home : fx?.away})</option>)}
+                  </select>
+                </div>
+              )))}
+              <button onClick={() => setManual({})} style={{ alignSelf: "flex-start", background: "none", border: "1px solid #2a2a3a", borderRadius: 6, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, padding: "4px 10px" }}>Reset to auto</button>
+            </div>
+          </details>
           {picked.length < 11 && <div style={{ color: "#fbbf24", fontSize: 13 }}>Only {picked.length} players meet the minutes filter for this shape. Lower the minutes or change the formation.</div>}
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={600}>
             <div style={{ padding: "52px 14px 14px" }}>
@@ -5906,7 +5939,7 @@ function PlayerBoardGraphic() {
     try {
       if (!force) {
         const c = JSON.parse(localStorage.getItem(lsKey) || "null");
-        if (c && Date.now() - c.t < 6 * 3600 * 1000) { setData(c.data); setLoading(false); return; }
+        if (c && Date.now() - c.t < 3 * 3600 * 1000) { setData(c.data); setLoading(false); return; }
       }
     } catch {}
     try {
@@ -6597,7 +6630,7 @@ function StatBoardGraphic() {
     try {
       if (!force) {
         const c = JSON.parse(localStorage.getItem(lsKey) || "null");
-        if (c && Date.now() - c.t < 6 * 3600 * 1000) { setData(c.data); setLoading(false); return; }
+        if (c && Date.now() - c.t < 3 * 3600 * 1000) { setData(c.data); setLoading(false); return; }
       }
     } catch {}
     try {
