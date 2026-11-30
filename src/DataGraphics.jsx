@@ -1591,7 +1591,12 @@ function cxiPick(players, formation, minMinutes, excludeIds = []) {
     }
   });
   // Rows run left to right; the highest rated sit in the middle so the shape looks balanced.
-  const centreOut = (arr) => { const out = []; arr.sort((x, y) => y.rating - x.rating).forEach((p, i) => (i % 2 ? out.unshift(p) : out.push(p))); return out; };
+  // Each row runs left to right using the flank the player usually starts on (from recent line-ups).
+  // Players with no line-up data sit in the middle, highest rated first.
+  const centreOut = (arr) => {
+    const sideOf = (p) => (typeof p.side === "number" ? p.side : 0.5);
+    return [...arr].sort((x, y) => sideOf(x) - sideOf(y) || y.rating - x.rating);
+  };
   return [rows[0], centreOut(rows[1]), centreOut(rows[2]), centreOut(rows[3])];
 }
 function CombinedXIGraphic() {
