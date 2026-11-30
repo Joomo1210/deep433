@@ -1606,12 +1606,11 @@ function CombinedXIGraphic() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [formation, setFormation] = useState("4-3-3");
-  const [minMinutes, setMinMinutes] = useState(270);
-  const [manual, setManual] = useState({}); // slot key "row-slot" -> player id picked by hand
+  const [slots, setSlots] = useState({}); // "row-slot" -> player id. Starts empty: every player is chosen by hand.
   const [downloading, setDownloading] = useState(false);
 
   const load = async (f) => {
-    setLoading(true); setError(""); setSquads(null); setManual({});
+    setLoading(true); setError(""); setSquads(null); setSlots({});
     try {
       if (!f.homeId || !f.awayId) throw new Error("This fixture list has no team ids yet. Deploy the updated fixtures.js and reload.");
       const get = (id) => fetch(`/api/team-stats?mode=squadratings&leagueId=${f.leagueId}&teamId=${id}`).then(r => r.json());
@@ -1631,21 +1630,43 @@ function CombinedXIGraphic() {
   const clean = (n) => String(n || "").replace(/&apos;|&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
   const tag = (list, side) => list.map(p => ({ ...p, name: clean(p.name), side }));
   const all = squads ? [...tag(squads.home, "home"), ...tag(squads.away, "away")] : [];
-  const manualIds = Object.values(manual).map(Number);
-  const autoRows = squads ? cxiPick(all, formation, minMinutes, manualIds) : [];
-  const rows = autoRows.map((row, ri) => row.map((p, pi) => {
-    const id = manual[`${ri}-${pi}`];
-    return id ? (all.find(x => String(x.id) === String(id)) || p) : p;
-  }));
-  const pool = [...all].filter(p => p.rating && p.minutes > 0).sort((x, y) => (x.side === y.side ? 0 : x.side === "home" ? -1 : 1) || String(x.position).localeCompare(String(y.position)) || y.rating - x.rating);
+  const pool = all.filter(p => p.rating);
+  const [dN, mN, fN] = CXI_FORMATIONS[formation];
+  const counts = [1, dN, mN, fN];
   const rowLabels = ["Goalkeeper", "Defenders", "Midfielders", "Forwards"];
-  const picked = rows.flat();
+  const rows = counts.map((n, ri) => Array.from({ length: n }, (_, pi) => {
+    const id = slots[`${ri}-${pi}`];
+    return id ? all.find(x => String(x.id) === String(id)) || null : null;
+  }));
+  const picked = rows.flat().filter(Boolean);
   const topRating = picked.length ? Math.max(...picked.map(p => p.rating)) : 0;
   const homeCount = picked.filter(p => p.side === "home").length;
   const COL = { home: "#4ade80", away: "#fbbf24" };
   const rowY = [88, 67, 45, 21];
   const season = squads?.season ? `${squads.season}/${String(Number(squads.season) + 1).slice(2)}` : "";
   const sel = { background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontFamily: "inherit", fontSize: 14, padding: "8px 10px" };
+
+  // Choosing a player puts him in that slot and takes him out of any other slot, so nobody appears twice.
+  const choose = (key, id) => setSlots(prev => {
+    const next = { ...prev };
+    if (!id) { delete next[key]; return next; }
+    Object.keys(next).forEach(k => { if (String(next[k]) === String(id)) delete next[k]; });
+    next[key] = id;
+    return next;
+  });
+  const changeFormation = (f) => {
+    // Keep the goalkeeper and as many players per row as the new shape has room for.
+    const [d, m, fw] = CXI_FORMATIONS[f];
+    const cap = [1, d, m, fw];
+    setSlots(prev => { const next = {}; Object.keys(prev).forEach(k => { const [r, i] = k.split("-").map(Number); if (i < cap[r]) next[k] = prev[k]; }); return next; });
+    setFormation(f);
+  };
+  const autoFill = () => {
+    const picks = cxiPick(all, formation, 270);
+    const next = {};
+    picks.forEach((row, ri) => row.forEach((p, pi) => { if (p) next[`${ri}-${pi}`] = p.id; }));
+    setSlots(next);
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -1654,7 +1675,7 @@ function CombinedXIGraphic() {
       ) : (
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#13131f", borderRadius: 8, padding: "10px 14px" }}>
           <span style={{ fontSize: 16, fontWeight: 700, color: "#f0f0f0" }}>{fx.home} vs {fx.away}</span>
-          <button onClick={() => { setFx(null); setSquads(null); setError(""); }} style={{ background: "none", border: "1px solid #2a2a3a", borderRadius: 6, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 14, padding: "4px 10px" }}>Change</button>
+          <button onClick={() => { setFx(null); setSquads(null); setError(""); setSlots({}); }} style={{ background: "none", border: "1px solid #2a2a3a", borderRadius: 6, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 14, padding: "4px 10px" }}>Change</button>
         </div>
       )}
       {loading && <div style={{ color: "#e2e8f0", fontSize: 15 }}>Loading season ratings for both squads...</div>}
@@ -1662,32 +1683,30 @@ function CombinedXIGraphic() {
       {squads && (
         <>
           <div style={{ display: "flex", gap: 8 }}>
-            <select value={formation} onChange={e => setFormation(e.target.value)} style={{ ...sel, flex: 1 }}>
+            <select value={formation} onChange={e => changeFormation(e.target.value)} style={{ ...sel, flex: 1 }}>
               {Object.keys(CXI_FORMATIONS).map(k => <option key={k} value={k}>{k}</option>)}
             </select>
-            <select value={minMinutes} onChange={e => setMinMinutes(Number(e.target.value))} style={{ ...sel, flex: 1 }}>
-              <option value={90}>Min 90 minutes</option>
-              <option value={270}>Min 270 minutes</option>
-              <option value={450}>Min 450 minutes</option>
-              <option value={720}>Min 720 minutes</option>
-            </select>
+            <button onClick={autoFill} style={{ ...sel, cursor: "pointer", flex: 1, fontWeight: 700 }}>Fill best XI (optional)</button>
+            <button onClick={() => setSlots({})} style={{ ...sel, cursor: "pointer", fontWeight: 700 }}>Clear</button>
           </div>
-          <details style={{ background: "#13131f", borderRadius: 8, padding: "8px 12px" }}>
-            <summary style={{ cursor: "pointer", color: "#e2e8f0", fontSize: 14, fontWeight: 700 }}>Change players by hand</summary>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
-              {rows.map((row, ri) => row.map((p, pi) => (
-                <div key={`${ri}-${pi}`} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <div style={{ width: 84, fontSize: 12, color: "#94a3b8", fontWeight: 700 }}>{rowLabels[ri]}</div>
-                  <select value={manual[`${ri}-${pi}`] || ""} onChange={e => setManual(m => { const n = { ...m }; if (e.target.value) n[`${ri}-${pi}`] = e.target.value; else delete n[`${ri}-${pi}`]; return n; })} style={{ ...sel, flex: 1, fontSize: 13, padding: "6px 8px" }}>
-                    <option value="">Auto: {motmSurname(autoRows[ri][pi]?.name || "")} {autoRows[ri][pi] ? autoRows[ri][pi].rating.toFixed(2) : ""}</option>
-                    {pool.map(x => <option key={x.id} value={x.id}>{motmSurname(x.name)} · {String(x.position || "").slice(0, 3)} · {x.rating.toFixed(2)} ({x.side === "home" ? fx?.home : fx?.away})</option>)}
-                  </select>
-                </div>
-              )))}
-              <button onClick={() => setManual({})} style={{ alignSelf: "flex-start", background: "none", border: "1px solid #2a2a3a", borderRadius: 6, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, padding: "4px 10px" }}>Reset to auto</button>
-            </div>
-          </details>
-          {picked.length < 11 && <div style={{ color: "#fbbf24", fontSize: 13 }}>Only {picked.length} players meet the minutes filter for this shape. Lower the minutes or change the formation.</div>}
+          <div style={{ background: "#13131f", borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ fontSize: 12, color: "#94a3b8" }}>Pick any player from either team for each slot, left to right on the pitch. Nothing is forced by position.</div>
+            {rows.map((row, ri) => row.map((p, pi) => (
+              <div key={`${ri}-${pi}`} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <div style={{ width: 92, fontSize: 12, color: "#94a3b8", fontWeight: 700 }}>{rowLabels[ri]} {ri === 0 ? "" : pi + 1}</div>
+                <select value={slots[`${ri}-${pi}`] || ""} onChange={e => choose(`${ri}-${pi}`, e.target.value)} style={{ ...sel, flex: 1, fontSize: 13, padding: "6px 8px" }}>
+                  <option value="">Choose player</option>
+                  {[["home", fx?.home], ["away", fx?.away]].map(([side, name]) => (
+                    <optgroup key={side} label={name}>
+                      {pool.filter(x => x.side === side).sort((x, y) => String(x.position).localeCompare(String(y.position)) || y.rating - x.rating).map(x => (
+                        <option key={x.id} value={x.id}>{motmSurname(x.name)} · {String(x.position || "").slice(0, 3)} · {x.rating.toFixed(2)}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+            )))}
+          </div>
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={600}>
             <div style={{ padding: "52px 14px 14px" }}>
               <div style={{ textAlign: "center", marginTop: 8 }}>
@@ -1702,10 +1721,16 @@ function CombinedXIGraphic() {
                 <div style={{ position: "absolute", left: "28%", right: "28%", top: "3%", height: "14%", border: "1.5px solid rgba(255,255,255,0.22)", borderTop: "none", boxSizing: "border-box" }} />
                 <div style={{ position: "absolute", left: "28%", right: "28%", bottom: "3%", height: "14%", border: "1.5px solid rgba(255,255,255,0.22)", borderBottom: "none", boxSizing: "border-box" }} />
                 {rows.map((row, ri) => cxiRowXs(row.length).map((x, pi) => {
-                  const p = row[pi]; if (!p) return null;
+                  const p = row[pi];
+                  const box = { position: "absolute", left: `${x}%`, top: `${rowY[ri]}%`, width: 86, marginLeft: -43, marginTop: -38, textAlign: "center" };
+                  if (!p) return (
+                    <div key={`${ri}-${pi}`} style={box}>
+                      <div style={{ width: 46, height: 46, borderRadius: "50%", border: "2px dashed rgba(255,255,255,0.35)", boxSizing: "border-box", margin: "0 auto", color: "rgba(255,255,255,0.5)", fontSize: 24, lineHeight: "42px", fontWeight: 700 }}>+</div>
+                    </div>
+                  );
                   const top = p.rating === topRating, c = COL[p.side];
                   return (
-                    <div key={p.id || p.name} style={{ position: "absolute", left: `${x}%`, top: `${rowY[ri]}%`, width: 86, marginLeft: -43, marginTop: -38, textAlign: "center" }}>
+                    <div key={`${ri}-${pi}`} style={box}>
                       {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 46, height: 46, borderRadius: "50%", objectFit: "cover", border: `3px solid ${top ? "#facc15" : c}`, boxSizing: "border-box", background: "#0a0f0a", boxShadow: top ? "0 0 0 3px rgba(250,204,21,0.35)" : "none" }} /> : <div style={{ width: 46, height: 46, borderRadius: "50%", border: `3px solid ${c}`, boxSizing: "border-box", margin: "0 auto", background: "#0a0f0a" }} />}
                       <div style={{ fontSize: 11, fontWeight: 900, color: top ? "#fde047" : "#f8fafc", textTransform: "uppercase", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textShadow: "0 1px 2px #000" }}>{motmSurname(p.name)}</div>
                       <div style={{ display: "inline-block", marginTop: 2, padding: "1px 7px", borderRadius: 6, fontSize: 12, fontWeight: 900, color: top ? "#1a1400" : "#f8fafc", background: top ? "#facc15" : "rgba(5,10,8,0.85)", border: `1.5px solid ${top ? "#facc15" : c}` }}>{p.rating.toFixed(2)}</div>
@@ -1725,6 +1750,7 @@ function CombinedXIGraphic() {
               <div style={{ textAlign: "center", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#94a3b8", marginTop: 10 }}>Deep433 rating · only on Deep433</div>
             </div>
           </GraphicCard>
+          {picked.length < 11 && <div style={{ color: "#fbbf24", fontSize: 13 }}>{picked.length} of 11 chosen. Empty slots show a dashed circle, so fill them all before you download.</div>}
           <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>
             {downloading ? "Generating..." : "⬇ Download PNG"}
           </button>
