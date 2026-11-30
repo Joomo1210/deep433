@@ -405,6 +405,30 @@ export default async function handler(req, res) {
         }
         if (!d.paging || page >= (d.paging.total || 1)) break;
       }
+      // Usual side of the pitch for each player, from the last few starting line-ups.
+      // The lineup grid is "line:column", column running left to right, so a player's column
+      // within his line (0 = far left, 1 = far right) shows which flank he plays.
+      try {
+        const fr = await fetch(`https://v3.football.api-sports.io/fixtures?team=${teamId}&league=${lg.id}&season=${season}&last=6`, { headers: { "x-apisports-key": apiKey } });
+        const fids = ((await fr.json()).response || []).map(f => f.fixture?.id).filter(Boolean);
+        const lineups = await Promise.all(fids.map(id =>
+          fetch(`https://v3.football.api-sports.io/fixtures/lineups?fixture=${id}`, { headers: { "x-apisports-key": apiKey } })
+            .then(r => r.json()).then(d => (d.response || []).find(t => String(t.team?.id) === String(teamId))).catch(() => null)));
+        const agg = {};
+        for (const lu of lineups) {
+          const xi = lu?.startXI || [];
+          const sizes = {};
+          xi.forEach(x => { const [l] = String(x.player?.grid || "").split(":"); if (l) sizes[l] = (sizes[l] || 0) + 1; });
+          xi.forEach(x => {
+            const [l, c] = String(x.player?.grid || "").split(":").map(Number);
+            if (!l || !c || !sizes[l]) return;
+            const side = sizes[l] > 1 ? (c - 1) / (sizes[l] - 1) : 0.5;
+            const g = (agg[x.player.id] = agg[x.player.id] || { sum: 0, n: 0 });
+            g.sum += side; g.n++;
+          });
+        }
+        out.forEach(p => { const g = agg[p.id]; if (g) { p.side = Math.round((g.sum / g.n) * 100) / 100; p.starts = g.n; } });
+      } catch {}
       return res.status(200).json({ players: out, team: teamInfo, season });
     } catch (err) {
       return res.status(200).json({ players: [], error: err.message });
