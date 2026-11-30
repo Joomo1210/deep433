@@ -358,7 +358,7 @@ async function playersHandler(req, res) {
     const failed = await retry(Array.from({ length: totalPages - 1 }, (_, i) => i + 2));
     const players = rowsOf();
 
-    res.setHeader("Cache-Control", failed.length ? "no-store" : "public, s-maxage=86400, stale-while-revalidate=86400");
+    res.setHeader("Cache-Control", failed.length ? "no-store" : "public, s-maxage=7200, stale-while-revalidate=3600");
     return res.status(200).json({
       available: true, league: league.label, season: league.season, calendar: !!league.calendar,
       generatedAt: new Date().toISOString(), pages: totalPages, missingPages: failed, players,
