@@ -165,6 +165,8 @@ export default async function handler(req, res) {
         away: f.teams?.away?.name,
         homeLogo: f.teams?.home?.logo,
         awayLogo: f.teams?.away?.logo,
+        homeId: f.teams?.home?.id,
+        awayId: f.teams?.away?.id,
         status: mapStatus(f.fixture?.status?.short),
         statusRaw: f.fixture?.status?.short,
         elapsed: f.fixture?.status?.elapsed,
