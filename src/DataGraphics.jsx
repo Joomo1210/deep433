@@ -1638,6 +1638,18 @@ function CombinedXIGraphic() {
   const [formation, setFormation] = useState("4-3-3");
   const [slots, setSlots] = useState({}); // "row-slot" -> player id. Starts empty: every player is chosen by hand.
   const [downloading, setDownloading] = useState(false);
+  const [cw, setCw] = useState(600); // rendered card width, so sizes shrink on narrow phones
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const upd = () => setCw(el.offsetWidth || 600);
+    upd();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(upd) : null;
+    if (ro) ro.observe(el);
+    window.addEventListener("resize", upd);
+    return () => { if (ro) ro.disconnect(); window.removeEventListener("resize", upd); };
+  }, [squads]);
+  const sc = Math.max(0.5, Math.min(1, cw / 600));
 
   const load = async (f) => {
     setLoading(true); setError(""); setSquads(null); setSlots({});
@@ -1759,22 +1771,25 @@ function CombinedXIGraphic() {
                 {rows.map((row, ri) => cxiRowXs(row.length).map((x, pi) => {
                   const p = row[pi];
                   const big = row.length < 5;
-                  const size = big ? 68 : 60, boxW = big ? 112 : 92, nameFs = big ? 22 : 18, pillFs = big ? 20 : 17;
+                  const size = (big ? 68 : 60) * sc, boxW = (big ? 112 : 92) * sc, pillFs = (big ? 20 : 17) * sc;
                   const box = { position: "absolute", left: `${x}%`, top: `${rowY[ri]}%`, width: boxW, marginLeft: -boxW / 2, marginTop: -size / 2, textAlign: "center" };
                   if (!p) return (
                     <div key={`${ri}-${pi}`} style={box}>
-                      <div style={{ width: size, height: size, borderRadius: "50%", border: "3px dashed rgba(255,255,255,0.5)", boxSizing: "border-box", margin: "0 auto", color: "rgba(255,255,255,0.7)", fontSize: 34, lineHeight: `${size - 6}px`, fontWeight: 700 }}>+</div>
+                      <div style={{ width: size, height: size, borderRadius: "50%", border: "3px dashed rgba(255,255,255,0.5)", boxSizing: "border-box", margin: "0 auto", color: "rgba(255,255,255,0.7)", fontSize: 34 * sc, lineHeight: `${size - 6}px`, fontWeight: 700 }}>+</div>
                     </div>
                   );
                   const top = p.rating === topRating, c = top ? "#facc15" : COL[p.side];
-                  const photoStyle = { width: size, height: size, borderRadius: "50%", objectFit: "cover", border: `4px solid ${c}`, boxSizing: "border-box", background: "#0a0f0a", boxShadow: top ? "0 0 0 4px rgba(250,204,21,0.4), 0 6px 14px rgba(0,0,0,0.6)" : "0 6px 14px rgba(0,0,0,0.6)", display: "block" };
+                  const surname = motmSurname(p.name);
+                  // Long surnames shrink a little so they always fit inside their slot.
+                  const nameFs = (big ? 22 : 18) * sc * Math.max(0.72, Math.min(1, 8 / Math.max(surname.length, 1)));
+                  const photoStyle = { width: size, height: size, borderRadius: "50%", objectFit: "cover", border: `${Math.max(3, 4 * sc)}px solid ${c}`, boxSizing: "border-box", background: "#0a0f0a", boxShadow: top ? "0 0 0 4px rgba(250,204,21,0.4), 0 6px 14px rgba(0,0,0,0.6)" : "0 6px 14px rgba(0,0,0,0.6)", display: "block" };
                   return (
                     <div key={`${ri}-${pi}`} style={box}>
                       <div style={{ position: "relative", width: size, margin: "0 auto" }}>
                         {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={photoStyle} /> : <div style={photoStyle} />}
-                        <div style={{ position: "absolute", top: -8, right: -16, padding: "0 7px", borderRadius: 8, fontFamily: CXI_FONT, fontWeight: 900, fontSize: pillFs, lineHeight: 1.3, background: c, color: cxiInk(c), border: "2px solid #0a0a12", boxShadow: "0 3px 8px rgba(0,0,0,0.5)" }}>{p.rating.toFixed(2)}</div>
+                        <div style={{ position: "absolute", top: -8 * sc, right: -16 * sc, padding: `0 ${7 * sc}px`, borderRadius: 8, fontFamily: CXI_FONT, fontWeight: 900, fontSize: pillFs, lineHeight: 1.3, background: c, color: cxiInk(c), border: "2px solid #0a0a12", boxShadow: "0 3px 8px rgba(0,0,0,0.5)", whiteSpace: "nowrap" }}>{p.rating.toFixed(2)}</div>
                       </div>
-                      <div style={{ display: "inline-block", maxWidth: boxW, marginTop: 5, padding: "1px 8px 0", background: top ? "#facc15" : "#0a0a12", color: top ? "#1a1400" : "#ffffff", fontFamily: CXI_FONT, fontWeight: 900, fontSize: nameFs, letterSpacing: 0.5, textTransform: "uppercase", lineHeight: 1.2, borderBottom: `3px solid ${c}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", boxSizing: "border-box" }}>{motmSurname(p.name)}</div>
+                      <div style={{ display: "inline-block", maxWidth: boxW + 8 * sc, marginTop: 4 * sc, padding: `1px ${6 * sc}px 0`, background: top ? "#facc15" : "#0a0a12", color: top ? "#1a1400" : "#ffffff", fontFamily: CXI_FONT, fontWeight: 900, fontSize: nameFs, letterSpacing: 0.3, textTransform: "uppercase", lineHeight: 1.2, borderBottom: `3px solid ${c}`, whiteSpace: "nowrap", boxSizing: "border-box" }}>{surname}</div>
                     </div>
                   );
                 }))}
