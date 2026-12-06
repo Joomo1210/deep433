@@ -1599,6 +1599,36 @@ function cxiPick(players, formation, minMinutes, excludeIds = []) {
   };
   return [rows[0], centreOut(rows[1]), centreOut(rows[2]), centreOut(rows[3])];
 }
+const CXI_FONT = "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif";
+// [name fragment, primary, secondary]. Secondary is used only when both teams have similar primaries.
+const CXI_COLORS = [
+  ["man city", "#6cabdd", "#1c2c5b"], ["manchester city", "#6cabdd", "#1c2c5b"],
+  ["man utd", "#da291c", "#fbe122"], ["man united", "#da291c", "#fbe122"], ["manchester united", "#da291c", "#fbe122"],
+  ["arsenal", "#ef0107", "#2f6fd0"], ["aston villa", "#95bfe5", "#c0245e"], ["bournemouth", "#da291c", "#f1f5f9"],
+  ["brentford", "#e30613", "#f1f5f9"], ["brighton", "#1d6fe0", "#ffcd00"], ["chelsea", "#1d5fd1", "#dba111"],
+  ["coventry", "#5bbfea", "#1c2c5b"], ["crystal palace", "#1b5bd1", "#c4122e"], ["everton", "#1f4fbf", "#f1f5f9"],
+  ["fulham", "#e5e7eb", "#111111"], ["hull", "#f5a12d", "#111111"], ["ipswich", "#3a7bd5", "#f1f5f9"],
+  ["leeds", "#ffcd00", "#1d428a"], ["liverpool", "#d1122e", "#00b2a9"], ["newcastle", "#f1f5f9", "#241f20"],
+  ["forest", "#e31b1b", "#f1f5f9"], ["sunderland", "#eb172b", "#f1f5f9"], ["tottenham", "#f1f5f9", "#3b5bdb"],
+  ["spurs", "#f1f5f9", "#3b5bdb"], ["west ham", "#b33a55", "#1bb1e7"], ["wolves", "#fdb913", "#111111"],
+  ["atletico", "#cb3524", "#3b4fb8"], ["real madrid", "#f1f5f9", "#fbbf24"], ["barcelona", "#c4004f", "#1f6fd1"],
+  ["bayern", "#dc052d", "#1f7fd1"], ["dortmund", "#fde100", "#111111"], ["leverkusen", "#e32221", "#111111"],
+  ["paris", "#1f5fa8", "#da291c"], ["psg", "#1f5fa8", "#da291c"], ["juventus", "#f1f5f9", "#111111"],
+  ["milan", "#fb090b", "#111111"], ["inter", "#1f7fc8", "#111111"], ["napoli", "#12a0d7", "#f1f5f9"],
+];
+function cxiRgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function cxiRgba(hex, a) { const [r, g, b] = cxiRgb(hex); return `rgba(${r},${g},${b},${a})`; }
+function cxiDist(a, b) { const x = cxiRgb(a), y = cxiRgb(b); return Math.sqrt((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2); }
+function cxiInk(hex) { const [r, g, b] = cxiRgb(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6 ? "#0a0a12" : "#ffffff"; }
+function cxiTeamColors(home, away) {
+  const find = (n) => { const t = String(n || "").toLowerCase(); return CXI_COLORS.find(([k]) => t.includes(k)); };
+  const H = find(home), A = find(away);
+  const hc = H ? H[1] : "#3b82f6";
+  let ac = A ? A[1] : "#ef4444";
+  if (cxiDist(hc, ac) < 120) ac = A ? A[2] : "#fbbf24";
+  if (cxiDist(hc, ac) < 120) ac = "#fbbf24";
+  return [hc, ac];
+}
 function CombinedXIGraphic() {
   const cardRef = useRef(null);
   const [fx, setFx] = useState(null);
@@ -1641,8 +1671,9 @@ function CombinedXIGraphic() {
   const picked = rows.flat().filter(Boolean);
   const topRating = picked.length ? Math.max(...picked.map(p => p.rating)) : 0;
   const homeCount = picked.filter(p => p.side === "home").length;
-  const COL = { home: "#4ade80", away: "#fbbf24" };
-  const rowY = [88, 67, 45, 21];
+  const [hCol, aCol] = cxiTeamColors(fx?.home, fx?.away);
+  const COL = { home: hCol, away: aCol };
+  const rowY = [83, 62, 41, 19];
   const season = squads?.season ? `${squads.season}/${String(Number(squads.season) + 1).slice(2)}` : "";
   const sel = { background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontFamily: "inherit", fontSize: 14, padding: "8px 10px" };
 
@@ -1708,46 +1739,56 @@ function CombinedXIGraphic() {
             )))}
           </div>
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={600}>
-            <div style={{ padding: "52px 14px 14px" }}>
-              <div style={{ textAlign: "center", marginTop: 8 }}>
-                <div style={{ fontSize: 24, fontWeight: 900, letterSpacing: 5, textTransform: "uppercase", color: "#fbbf24" }}>Combined XI</div>
-                <div style={{ fontSize: 17, fontWeight: 800, color: "#f8fafc", marginTop: 6 }}>{fx?.home} v {fx?.away}</div>
-                <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 2, color: "#94a3b8", textTransform: "uppercase", marginTop: 3 }}>{season} league ratings</div>
+            <div style={{ position: "relative", padding: "50px 12px 16px", overflow: "hidden" }}>
+              <div style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: `radial-gradient(ellipse at 0% 25%, ${cxiRgba(hCol, 0.6)}, transparent 58%), radial-gradient(ellipse at 100% 25%, ${cxiRgba(aCol, 0.6)}, transparent 58%)` }} />
+              <div style={{ position: "relative", textAlign: "center", marginTop: 6 }}>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 50, fontWeight: 900, letterSpacing: 6, textTransform: "uppercase", color: "#ffffff", lineHeight: 1, textShadow: "0 2px 12px rgba(0,0,0,0.7)" }}>Combined XI</div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, marginTop: 8 }}>
+                  {fx?.homeLogo && <img src={fx.homeLogo} alt="" crossOrigin="anonymous" style={{ width: 40, height: 40, objectFit: "contain" }} />}
+                  <div style={{ fontFamily: CXI_FONT, fontSize: 32, fontWeight: 800, color: "#ffffff", textTransform: "uppercase", letterSpacing: 1, textShadow: "0 2px 8px rgba(0,0,0,0.7)" }}>{fx?.home} v {fx?.away}</div>
+                  {fx?.awayLogo && <img src={fx.awayLogo} alt="" crossOrigin="anonymous" style={{ width: 40, height: 40, objectFit: "contain" }} />}
+                </div>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 16, fontWeight: 700, letterSpacing: 4, color: "#e2e8f0", textTransform: "uppercase", marginTop: 4 }}>{season} league ratings</div>
               </div>
-              <div style={{ position: "relative", width: "100%", aspectRatio: "0.92", marginTop: 14, borderRadius: 14, overflow: "hidden", background: "linear-gradient(180deg,#0f3d22 0%,#0b2f1b 50%,#0f3d22 100%)", border: "1.5px solid rgba(255,255,255,0.18)", boxSizing: "border-box" }}>
-                <div style={{ position: "absolute", left: "4%", right: "4%", top: "3%", bottom: "3%", border: "1.5px solid rgba(255,255,255,0.22)", boxSizing: "border-box" }} />
-                <div style={{ position: "absolute", left: "4%", right: "4%", top: "50%", height: 0, borderTop: "1.5px solid rgba(255,255,255,0.22)" }} />
-                <div style={{ position: "absolute", left: "50%", top: "50%", width: "26%", aspectRatio: "1", marginLeft: "-13%", marginTop: "-13%", borderRadius: "50%", border: "1.5px solid rgba(255,255,255,0.22)", boxSizing: "border-box" }} />
-                <div style={{ position: "absolute", left: "28%", right: "28%", top: "3%", height: "14%", border: "1.5px solid rgba(255,255,255,0.22)", borderTop: "none", boxSizing: "border-box" }} />
-                <div style={{ position: "absolute", left: "28%", right: "28%", bottom: "3%", height: "14%", border: "1.5px solid rgba(255,255,255,0.22)", borderBottom: "none", boxSizing: "border-box" }} />
+              <div style={{ position: "relative", width: "100%", aspectRatio: "0.95", marginTop: 14, borderRadius: 14, overflow: "hidden", background: `linear-gradient(90deg, ${cxiRgba(hCol, 0.32)}, transparent 38%, transparent 62%, ${cxiRgba(aCol, 0.32)}), repeating-linear-gradient(180deg, #0f4a27 0%, #0f4a27 8%, #135c2f 8%, #135c2f 16%)`, border: "2px solid rgba(255,255,255,0.35)", boxSizing: "border-box" }}>
+                <div style={{ position: "absolute", left: "4%", right: "4%", top: "3%", bottom: "3%", border: "2px solid rgba(255,255,255,0.4)", boxSizing: "border-box" }} />
+                <div style={{ position: "absolute", left: "4%", right: "4%", top: "50%", height: 0, borderTop: "2px solid rgba(255,255,255,0.4)" }} />
+                <div style={{ position: "absolute", left: "50%", top: "50%", width: "26%", aspectRatio: "1", marginLeft: "-13%", marginTop: "-13%", borderRadius: "50%", border: "2px solid rgba(255,255,255,0.4)", boxSizing: "border-box" }} />
+                <div style={{ position: "absolute", left: "28%", right: "28%", top: "3%", height: "14%", border: "2px solid rgba(255,255,255,0.4)", borderTop: "none", boxSizing: "border-box" }} />
+                <div style={{ position: "absolute", left: "28%", right: "28%", bottom: "3%", height: "14%", border: "2px solid rgba(255,255,255,0.4)", borderBottom: "none", boxSizing: "border-box" }} />
                 {rows.map((row, ri) => cxiRowXs(row.length).map((x, pi) => {
                   const p = row[pi];
-                  const box = { position: "absolute", left: `${x}%`, top: `${rowY[ri]}%`, width: 86, marginLeft: -43, marginTop: -38, textAlign: "center" };
+                  const big = row.length < 5;
+                  const size = big ? 68 : 60, boxW = big ? 112 : 92, nameFs = big ? 22 : 18, pillFs = big ? 20 : 17;
+                  const box = { position: "absolute", left: `${x}%`, top: `${rowY[ri]}%`, width: boxW, marginLeft: -boxW / 2, marginTop: -size / 2, textAlign: "center" };
                   if (!p) return (
                     <div key={`${ri}-${pi}`} style={box}>
-                      <div style={{ width: 46, height: 46, borderRadius: "50%", border: "2px dashed rgba(255,255,255,0.35)", boxSizing: "border-box", margin: "0 auto", color: "rgba(255,255,255,0.5)", fontSize: 24, lineHeight: "42px", fontWeight: 700 }}>+</div>
+                      <div style={{ width: size, height: size, borderRadius: "50%", border: "3px dashed rgba(255,255,255,0.5)", boxSizing: "border-box", margin: "0 auto", color: "rgba(255,255,255,0.7)", fontSize: 34, lineHeight: `${size - 6}px`, fontWeight: 700 }}>+</div>
                     </div>
                   );
-                  const top = p.rating === topRating, c = COL[p.side];
+                  const top = p.rating === topRating, c = top ? "#facc15" : COL[p.side];
+                  const photoStyle = { width: size, height: size, borderRadius: "50%", objectFit: "cover", border: `4px solid ${c}`, boxSizing: "border-box", background: "#0a0f0a", boxShadow: top ? "0 0 0 4px rgba(250,204,21,0.4), 0 6px 14px rgba(0,0,0,0.6)" : "0 6px 14px rgba(0,0,0,0.6)", display: "block" };
                   return (
                     <div key={`${ri}-${pi}`} style={box}>
-                      {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 46, height: 46, borderRadius: "50%", objectFit: "cover", border: `3px solid ${top ? "#facc15" : c}`, boxSizing: "border-box", background: "#0a0f0a", boxShadow: top ? "0 0 0 3px rgba(250,204,21,0.35)" : "none" }} /> : <div style={{ width: 46, height: 46, borderRadius: "50%", border: `3px solid ${c}`, boxSizing: "border-box", margin: "0 auto", background: "#0a0f0a" }} />}
-                      <div style={{ fontSize: 11, fontWeight: 900, color: top ? "#fde047" : "#f8fafc", textTransform: "uppercase", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textShadow: "0 1px 2px #000" }}>{motmSurname(p.name)}</div>
-                      <div style={{ display: "inline-block", marginTop: 2, padding: "1px 7px", borderRadius: 6, fontSize: 12, fontWeight: 900, color: top ? "#1a1400" : "#f8fafc", background: top ? "#facc15" : "rgba(5,10,8,0.85)", border: `1.5px solid ${top ? "#facc15" : c}` }}>{p.rating.toFixed(2)}</div>
+                      <div style={{ position: "relative", width: size, margin: "0 auto" }}>
+                        {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={photoStyle} /> : <div style={photoStyle} />}
+                        <div style={{ position: "absolute", top: -8, right: -16, padding: "0 7px", borderRadius: 8, fontFamily: CXI_FONT, fontWeight: 900, fontSize: pillFs, lineHeight: 1.3, background: c, color: cxiInk(c), border: "2px solid #0a0a12", boxShadow: "0 3px 8px rgba(0,0,0,0.5)" }}>{p.rating.toFixed(2)}</div>
+                      </div>
+                      <div style={{ display: "inline-block", maxWidth: boxW, marginTop: 5, padding: "1px 8px 0", background: top ? "#facc15" : "#0a0a12", color: top ? "#1a1400" : "#ffffff", fontFamily: CXI_FONT, fontWeight: 900, fontSize: nameFs, letterSpacing: 0.5, textTransform: "uppercase", lineHeight: 1.2, borderBottom: `3px solid ${c}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", boxSizing: "border-box" }}>{motmSurname(p.name)}</div>
                     </div>
                   );
                 }))}
               </div>
-              <div style={{ display: "flex", justifyContent: "center", gap: 18, marginTop: 12, flexWrap: "wrap" }}>
+              <div style={{ position: "relative", display: "flex", justifyContent: "center", gap: 26, marginTop: 14, flexWrap: "wrap" }}>
                 {[["home", fx?.home, fx?.homeLogo, homeCount], ["away", fx?.away, fx?.awayLogo, picked.length - homeCount]].map(([side, name, logo, n]) => (
-                  <div key={side} style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                    <div style={{ width: 12, height: 12, borderRadius: "50%", background: COL[side] }} />
-                    {logo && <img src={logo} alt="" crossOrigin="anonymous" style={{ width: 20, height: 20, objectFit: "contain" }} />}
-                    <div style={{ fontSize: 13, fontWeight: 800, color: "#f8fafc" }}>{name} ({n})</div>
+                  <div key={side} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <div style={{ width: 16, height: 16, borderRadius: "50%", background: COL[side], border: "2px solid rgba(255,255,255,0.8)", boxSizing: "border-box" }} />
+                    {logo && <img src={logo} alt="" crossOrigin="anonymous" style={{ width: 28, height: 28, objectFit: "contain" }} />}
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, color: "#ffffff", textTransform: "uppercase", letterSpacing: 0.5 }}>{name} ({n})</div>
                   </div>
                 ))}
               </div>
-              <div style={{ textAlign: "center", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#94a3b8", marginTop: 10 }}>Deep433 rating · only on Deep433</div>
+              <div style={{ position: "relative", textAlign: "center", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#cbd5e1", marginTop: 10 }}>Deep433 rating · only on Deep433</div>
             </div>
           </GraphicCard>
           {picked.length < 11 && <div style={{ color: "#fbbf24", fontSize: 13 }}>{picked.length} of 11 chosen. Empty slots show a dashed circle, so fill them all before you download.</div>}
@@ -14839,7 +14880,7 @@ export default function DataGraphics({ history = [], supabase }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <style>{`@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');`}</style>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Barlow+Condensed:wght@700;800;900&display=swap');`}</style>
 
       <LabMenu sections={sections} active={activeSection} onPick={setActiveSection} />
 
