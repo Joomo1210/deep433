@@ -1846,19 +1846,18 @@ function formSummary(f) {
     poss: poss.length ? Math.round(poss.reduce((a, b) => a + b, 0) / poss.length) : null,
   };
 }
-function FormTile({ m, sc, big }) {
+function FormTile({ m }) {
   const c = FORM_COL[m.res];
-  const crest = (big ? 32 : 22) * sc;
   return (
-    <div style={{ flex: 1, minWidth: 0, borderRadius: 8 * sc, overflow: "hidden", background: "rgba(8,8,16,0.78)", border: `${Math.max(2, 2.5 * sc)}px solid ${c}`, textAlign: "center", boxSizing: "border-box" }}>
-      <div style={{ background: c, color: "#0a0a12", fontFamily: CXI_FONT, fontWeight: 900, fontSize: (big ? 28 : 20) * sc, lineHeight: 1.15 }}>{m.res}</div>
-      <div style={{ fontFamily: CXI_FONT, fontWeight: 900, fontSize: (big ? 30 : 19) * sc, color: "#ffffff", lineHeight: 1.2, paddingTop: 3 * sc }}>{m.gf}-{m.ga}</div>
-      <div style={{ height: crest + 8 * sc, display: "flex", alignItems: "center", justifyContent: "center" }}>
+    <div style={{ flex: 1, minWidth: 0, borderRadius: 8, overflow: "hidden", background: "#0d1220", border: `2px solid ${c}`, textAlign: "center", boxSizing: "border-box" }}>
+      <div style={{ background: c, color: "#0a0a12", fontFamily: CXI_FONT, fontWeight: 900, fontSize: 22, lineHeight: "26px" }}>{m.res}</div>
+      <div style={{ fontFamily: CXI_FONT, fontWeight: 900, fontSize: 30, color: "#ffffff", lineHeight: "36px" }}>{m.gf}-{m.ga}</div>
+      <div style={{ height: 38, display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
         {m.opp.logo
-          ? <img src={m.opp.logo} alt="" crossOrigin="anonymous" style={{ width: crest, height: crest, objectFit: "contain" }} />
-          : <span style={{ fontFamily: CXI_FONT, fontWeight: 800, fontSize: 14 * sc, color: "#cbd5e1" }}>{String(m.opp.name || "").slice(0, 3).toUpperCase()}</span>}
+          ? <img src={m.opp.logo} alt="" crossOrigin="anonymous" style={{ width: 28, height: 28, objectFit: "contain" }} />
+          : <span style={{ fontFamily: CXI_FONT, fontWeight: 800, fontSize: 18, color: "#e2e8f0" }}>{String(m.opp.name || "").slice(0, 3).toUpperCase()}</span>}
+        <span style={{ fontFamily: CXI_FONT, fontWeight: 800, fontSize: 13, color: "#94a3b8" }}>{m.home ? "H" : "A"}</span>
       </div>
-      {big && <div style={{ fontFamily: CXI_FONT, fontWeight: 700, fontSize: 14 * sc, color: "#cbd5e1", textTransform: "uppercase", padding: `0 3px ${5 * sc}px`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.home ? "H" : "A"} {m.opp.name}</div>}
     </div>
   );
 }
@@ -1875,18 +1874,6 @@ function FormCardGraphic() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
-  const [cw, setCw] = useState(520);
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el) return;
-    const upd = () => setCw(el.offsetWidth || 520);
-    upd();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(upd) : null;
-    if (ro) ro.observe(el);
-    window.addEventListener("resize", upd);
-    return () => { if (ro) ro.disconnect(); window.removeEventListener("resize", upd); };
-  }, [data]);
-  const sc = Math.max(0.5, Math.min(1, cw / 520));
 
   const setAt = (arr, i, v) => arr.map((x, k) => (k === i ? v : x));
   const search = async (i, q) => {
@@ -1935,6 +1922,7 @@ function FormCardGraphic() {
     ...FORM_EXTRAS.filter(x => opts[x.key]).map(x => ({ label: x.label, get: s => s[x.key], better: x.better, fmt: x.fmt })),
   ] : [];
   const [hCol, aCol] = cxiTeamColors(data?.[0]?.team?.name, data?.[1]?.team?.name || "");
+  const best = (d, mine, other, better) => (mine == null || other == null || mine === other) ? false : (better === "high" ? mine > other : mine < other);
   const pill = { border: "1px solid #2a2a3a", background: "none", borderRadius: 16, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, padding: "6px 12px" };
   const inp = { width: "100%", background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontSize: 16, padding: "10px 14px", outline: "none", fontFamily: "inherit", boxSizing: "border-box" };
   const sel = { background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontFamily: "inherit", fontSize: 14, padding: "8px 10px" };
@@ -1954,22 +1942,6 @@ function FormCardGraphic() {
       )}
     </div>
   );
-
-  const Wash = () => (
-    <div style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: mode === "one"
-      ? `radial-gradient(ellipse at 50% 0%, ${cxiRgba(hCol, 0.7)}, transparent 62%), linear-gradient(180deg, #0a0a12, #0a0f0c)`
-      : `radial-gradient(ellipse at 0% 18%, ${cxiRgba(hCol, 0.65)}, transparent 58%), radial-gradient(ellipse at 100% 18%, ${cxiRgba(aCol, 0.65)}, transparent 58%), linear-gradient(180deg, #0a0a12, #0a0f0c)` }} />
-  );
-  const heading = (
-    <div style={{ position: "relative", textAlign: "center", paddingTop: 46 * sc }}>
-      <div style={{ fontFamily: CXI_FONT, fontSize: 52 * sc, fontWeight: 900, letterSpacing: 6 * sc, textTransform: "uppercase", color: "#ffffff", lineHeight: 1, textShadow: "0 2px 12px rgba(0,0,0,0.7)" }}>Form Guide</div>
-      <div style={{ fontFamily: CXI_FONT, fontSize: 18 * sc, fontWeight: 700, letterSpacing: 3.5 * sc, color: "#fbbf24", textTransform: "uppercase", marginTop: 4 * sc }}>Last {nMatches} matches · {scopeLabel}</div>
-    </div>
-  );
-  const foot = (
-    <div style={{ position: "relative", textAlign: "center", fontFamily: CXI_FONT, fontSize: 15 * sc, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#cbd5e1", paddingBottom: 10 * sc }}>Deep433 · only on Deep433</div>
-  );
-  const best = (d, mine, other, better) => (mine == null || other == null || mine === other) ? false : (better === "high" ? mine > other : mine < other);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -2006,59 +1978,63 @@ function FormCardGraphic() {
 
       {data && (
         <>
-          <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={600}>
-            <div style={{ position: "relative", overflow: "hidden", minHeight: cw * 1.2, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: `0 ${14 * sc}px` }}>
-              <Wash />
-              {heading}
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
+            <div style={{ position: "relative", overflow: "hidden", padding: "54px 16px 12px", background: "linear-gradient(180deg, #0b1220 0%, #0a0e17 100%)" }}>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 40, fontWeight: 900, letterSpacing: 5, textTransform: "uppercase", color: "#ffffff", lineHeight: 1 }}>Form Guide</div>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 700, letterSpacing: 2.5, color: "#fbbf24", textTransform: "uppercase", marginTop: 6 }}>Last {nMatches} matches · {scopeLabel}</div>
+              </div>
+              {data.map((d, k) => {
+                const col = k === 0 ? hCol : aCol;
+                return (
+                  <div key={k} style={{ marginTop: 10, background: "rgba(255,255,255,0.05)", borderLeft: `6px solid ${col}`, borderRadius: 12, padding: "8px 10px 8px 12px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
+                      {d.team.logo && <img src={d.team.logo} alt="" crossOrigin="anonymous" style={{ width: mode === "one" ? 56 : 40, height: mode === "one" ? 56 : 40, objectFit: "contain" }} />}
+                      <div style={{ flex: 1, minWidth: 0, fontFamily: CXI_FONT, fontSize: mode === "one" ? 34 : 28, fontWeight: 900, color: "#ffffff", textTransform: "uppercase", lineHeight: 1.05, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.team.name}</div>
+                      <div style={{ fontFamily: CXI_FONT, fontSize: 20, fontWeight: 800, color: "#e2e8f0", letterSpacing: 1, whiteSpace: "nowrap" }}>{sums[k].w}W {sums[k].d}D {sums[k].l}L</div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6 }}>{d.matches.map(m => <FormTile key={m.id} m={m} />)}</div>
+                  </div>
+                );
+              })}
               {mode === "two" ? (
-                <>
-                  <div style={{ position: "relative", display: "flex", gap: 12 * sc, marginTop: 14 * sc }}>
-                    {data.map((d, k) => (
-                      <div key={k} style={{ flex: 1, minWidth: 0, textAlign: "center" }}>
-                        {d.team.logo && <img src={d.team.logo} alt="" crossOrigin="anonymous" style={{ width: 46 * sc, height: 46 * sc, objectFit: "contain" }} />}
-                        <div style={{ fontFamily: CXI_FONT, fontSize: 25 * sc, fontWeight: 900, color: "#ffffff", textTransform: "uppercase", lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textShadow: "0 2px 8px rgba(0,0,0,0.7)" }}>{d.team.name}</div>
-                        <div style={{ fontFamily: CXI_FONT, fontSize: 16 * sc, fontWeight: 700, color: "#e2e8f0", letterSpacing: 1 }}>{sums[k].w}W {sums[k].d}D {sums[k].l}L</div>
-                        <div style={{ display: "flex", gap: 4 * sc, marginTop: 6 * sc }}>{d.matches.map(m => <FormTile key={m.id} m={m} sc={sc} />)}</div>
+                <div style={{ marginTop: 10 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr 1fr", alignItems: "center", textAlign: "center", marginBottom: 5 }}>
+                    {[0, 1].map(k => (
+                      <div key={k} style={{ gridColumn: k === 0 ? 1 : 3, gridRow: 1, borderBottom: `4px solid ${k === 0 ? hCol : aCol}`, paddingBottom: 4 }}>
+                        {data[k].team.logo ? <img src={data[k].team.logo} alt="" crossOrigin="anonymous" style={{ width: 34, height: 34, objectFit: "contain" }} /> : <span style={{ fontFamily: CXI_FONT, fontWeight: 900, fontSize: 20, color: "#fff" }}>{data[k].team.name}</span>}
                       </div>
                     ))}
+                    <div style={{ gridColumn: 2, gridRow: 1, fontFamily: CXI_FONT, fontWeight: 700, fontSize: 16, letterSpacing: 2.5, color: "#94a3b8", textTransform: "uppercase" }}>Last {nMatches} totals</div>
                   </div>
-                  <div style={{ position: "relative", display: "flex", flexDirection: "column", gap: 5 * sc, marginTop: 14 * sc }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
                     {rowsDef.map(r => {
                       const a = r.get(sums[0]), b = r.get(sums[1]);
-                      const val = (v, win) => <div style={{ fontFamily: CXI_FONT, fontWeight: 900, fontSize: 30 * sc, lineHeight: 1.1, color: win ? "#fbbf24" : "#ffffff" }}>{v == null ? "–" : r.fmt(v)}</div>;
+                      const val = (v, win) => <div style={{ fontFamily: CXI_FONT, fontWeight: 900, fontSize: 32, lineHeight: "36px", color: win ? "#fbbf24" : "#ffffff" }}>{v == null ? "–" : r.fmt(v)}</div>;
                       return (
-                        <div key={r.label} style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr 1fr", alignItems: "center", textAlign: "center", background: "rgba(8,8,16,0.72)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10 * sc, padding: `${4 * sc}px ${8 * sc}px` }}>
+                        <div key={r.label} style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr 1fr", alignItems: "center", textAlign: "center", background: "rgba(255,255,255,0.05)", borderRadius: 10, padding: "2px 8px" }}>
                           {val(a, best(0, a, b, r.better))}
-                          <div style={{ fontFamily: CXI_FONT, fontWeight: 700, fontSize: 15 * sc, letterSpacing: 2 * sc, color: "#cbd5e1", textTransform: "uppercase" }}>{r.label}</div>
+                          <div style={{ fontFamily: CXI_FONT, fontWeight: 700, fontSize: 16, letterSpacing: 1.5, color: "#e2e8f0", textTransform: "uppercase", lineHeight: 1.1 }}>{r.label}</div>
                           {val(b, best(0, b, a, r.better))}
                         </div>
                       );
                     })}
                   </div>
-                </>
+                </div>
               ) : (
-                <>
-                  <div style={{ position: "relative", textAlign: "center", marginTop: 14 * sc }}>
-                    {data[0].team.logo && <img src={data[0].team.logo} alt="" crossOrigin="anonymous" style={{ width: 84 * sc, height: 84 * sc, objectFit: "contain", filter: "drop-shadow(0 4px 10px rgba(0,0,0,0.6))" }} />}
-                    <div style={{ fontFamily: CXI_FONT, fontSize: 40 * sc, fontWeight: 900, color: "#ffffff", textTransform: "uppercase", lineHeight: 1.05, textShadow: "0 2px 10px rgba(0,0,0,0.7)" }}>{data[0].team.name}</div>
-                    <div style={{ fontFamily: CXI_FONT, fontSize: 20 * sc, fontWeight: 700, color: "#e2e8f0", letterSpacing: 2 }}>{sums[0].w}W {sums[0].d}D {sums[0].l}L</div>
-                  </div>
-                  <div style={{ position: "relative", display: "flex", gap: 6 * sc, marginTop: 14 * sc }}>{data[0].matches.map(m => <FormTile key={m.id} m={m} sc={sc} big />)}</div>
-                  <div style={{ position: "relative", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 * sc, marginTop: 14 * sc }}>
-                    {rowsDef.map((r, ri) => {
-                      const v = r.get(sums[0]);
-                      return (
-                        <div key={r.label} style={{ gridColumn: rowsDef.length % 2 && ri === rowsDef.length - 1 ? "span 2" : undefined, background: "rgba(8,8,16,0.72)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10 * sc, padding: `${6 * sc}px ${8 * sc}px`, textAlign: "center" }}>
-                          <div style={{ fontFamily: CXI_FONT, fontWeight: 900, fontSize: 38 * sc, lineHeight: 1.05, color: "#fbbf24" }}>{v == null ? "–" : r.fmt(v)}</div>
-                          <div style={{ fontFamily: CXI_FONT, fontWeight: 700, fontSize: 15 * sc, letterSpacing: 2 * sc, color: "#cbd5e1", textTransform: "uppercase" }}>{r.label}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
+                <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                  {rowsDef.map((r, ri) => {
+                    const v = r.get(sums[0]);
+                    return (
+                      <div key={r.label} style={{ gridColumn: rowsDef.length % 2 && ri === rowsDef.length - 1 ? "span 2" : undefined, background: "rgba(255,255,255,0.05)", borderRadius: 10, padding: "6px 8px", textAlign: "center" }}>
+                        <div style={{ fontFamily: CXI_FONT, fontWeight: 900, fontSize: 42, lineHeight: "46px", color: "#fbbf24" }}>{v == null ? "–" : r.fmt(v)}</div>
+                        <div style={{ fontFamily: CXI_FONT, fontWeight: 700, fontSize: 16, letterSpacing: 1.5, color: "#e2e8f0", textTransform: "uppercase" }}>{r.label}</div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-              <div style={{ height: 10 * sc }} />
-              {foot}
+              <div style={{ textAlign: "center", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#94a3b8", marginTop: 10 }}>Deep433 · only on Deep433</div>
             </div>
           </GraphicCard>
           <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>
