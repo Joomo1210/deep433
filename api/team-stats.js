@@ -405,6 +405,18 @@ export default async function handler(req, res) {
         }
         if (!d.paging || page >= (d.paging.total || 1)) break;
       }
+      // Players with no league stats yet (injured, new, barely used) are missing from the list above,
+      // so add them from the full squad. They come through with no rating and can be rated by hand.
+      try {
+        const sr = await fetch(`https://v3.football.api-sports.io/players/squads?team=${teamId}`, { headers: { "x-apisports-key": apiKey } });
+        const squad = ((await sr.json()).response || [])[0];
+        const have = new Set(out.map(x => String(x.id)));
+        for (const q of squad?.players || []) {
+          if (have.has(String(q.id))) continue;
+          out.push({ id: q.id, name: q.name, photo: q.photo, position: q.position, rating: null, apps: 0, minutes: 0, goals: 0, assists: 0, noStats: true });
+        }
+        if (!teamInfo && squad?.team) teamInfo = squad.team;
+      } catch {}
       // Usual side of the pitch for each player, from the last few starting line-ups.
       // The lineup grid is "line:column", column running left to right, so a player's column
       // within his line (0 = far left, 1 = far right) shows which flank he plays.
@@ -730,6 +742,71 @@ export default async function handler(req, res) {
   // ── Team shots: the team statistics endpoint has no shots, so they are added up from each match. ──
   // Step 1: ?mode=teamshots&leagueId=pl&teamId=33&season=2026            -> the team's finished match ids (1 request)
   // Step 2: ?mode=teamshots&leagueId=pl&teamId=33&ids=1,2,3 (max 12)     -> shots for and against in those matches (1 request each)
+  // ── Last N finished matches for one team, for the Form card ──
+  // Optional leagueId limits it to that competition; without it every competition counts.
+  // Always returns goals for and against; match statistics (shots, possession, corners, xG) come from one extra request per match.
+  if (mode === "teamform") {
+    if (!teamId) return res.status(400).json({ error: "teamId required" });
+    const hdr = { "x-apisports-key": apiKey };
+    const getJson = async path => {
+      const r = await fetch(`https://v3.football.api-sports.io/${path}`, { headers: hdr });
+      if (!r.ok) throw new Error(`API-Football ${r.status}`);
+      const d = await r.json();
+      const errs = Array.isArray(d.errors) ? d.errors.length : Object.keys(d.errors || {}).length;
+      if (errs > 0) throw new Error(`API-Football: ${JSON.stringify(d.errors)}`);
+      return d.response || [];
+    };
+    try {
+      const n = Math.min(Math.max(parseInt(req.query.n, 10) || 5, 1), 10);
+      const lg = LEAGUE_MAP[leagueId];
+      let path = `fixtures?team=${teamId}&last=${n}`;
+      if (lg) path += `&league=${lg.id}&season=${lg.season}`;
+      const raw = await getJson(path);
+      const done = raw
+        .filter(f => ["FT", "AET", "PEN"].includes(f.fixture?.status?.short) && f.goals?.home != null && f.goals?.away != null)
+        .sort((a, b) => new Date(a.fixture.date) - new Date(b.fixture.date))
+        .slice(-n);
+      let team = null;
+      const matches = done.map(f => {
+        const isHome = String(f.teams?.home?.id) === String(teamId);
+        const mine = isHome ? f.teams.home : f.teams.away;
+        const opp = isHome ? f.teams.away : f.teams.home;
+        team = team || { id: mine?.id, name: mine?.name, logo: mine?.logo };
+        const gf = isHome ? f.goals.home : f.goals.away;
+        const ga = isHome ? f.goals.away : f.goals.home;
+        return {
+          id: f.fixture?.id, date: f.fixture?.date, comp: f.league?.name, home: isHome,
+          opp: { id: opp?.id, name: opp?.name, logo: opp?.logo },
+          gf, ga, res: gf > ga ? "W" : gf < ga ? "L" : "D",
+          pens: f.fixture?.status?.short === "PEN",
+        };
+      });
+      if (String(req.query.stats || "1") !== "0" && matches.length) {
+        const num = v => { const x = parseInt(String(v ?? "").replace(/[^0-9]/g, ""), 10); return Number.isFinite(x) ? x : null; };
+        const find = (arr, type) => (arr || []).find(x => String(x.type).toLowerCase() === type)?.value;
+        const results = await Promise.allSettled(matches.map(m => getJson(`fixtures/statistics?fixture=${m.id}`)));
+        results.forEach((r, i) => {
+          if (r.status !== "fulfilled" || !r.value.length) return;
+          const mine = r.value.find(t => String(t.team?.id) === String(teamId));
+          if (!mine) return;
+          const xg = parseFloat(find(mine.statistics, "expected_goals"));
+          matches[i].stats = {
+            shots: num(find(mine.statistics, "total shots")),
+            sot: num(find(mine.statistics, "shots on goal")),
+            poss: num(find(mine.statistics, "ball possession")),
+            corners: num(find(mine.statistics, "corner kicks")),
+            xg: Number.isFinite(xg) ? xg : null,
+          };
+        });
+      }
+      res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=300");
+      return res.status(200).json({ team, matches });
+    } catch (err) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(502).json({ error: err.message });
+    }
+  }
+
   if (mode === "teamshots") {
     if (!teamId) return res.status(400).json({ error: "teamId required" });
     const lg = LEAGUE_MAP[leagueId];
