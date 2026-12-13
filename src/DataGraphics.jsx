@@ -1824,6 +1824,186 @@ function CombinedXIGraphic() {
   );
 }
 
+// ─── BEST XI (league, Europe, world) ─────────────────────────────────────────
+// The eleven highest rated players, picked automatically from season league ratings and laid out on a pitch.
+// Fixed pixel sizes designed for the 460px download width, so the card looks the same on screen and in the PNG.
+const BXI_LEAGUES = [
+  ["pl", "Premier League"], ["laliga", "La Liga"], ["seriea", "Serie A"], ["bundesliga", "Bundesliga"], ["ligue1", "Ligue 1"],
+  ["eredivisie", "Eredivisie"], ["primeiraliga", "Primeira Liga"], ["superlig", "Super Lig"], ["belgianpro", "Belgian Pro League"],
+  ["scotprem", "Scottish Premiership"], ["championship", "Championship"], ["saudi", "Saudi Pro League"], ["mls", "MLS"],
+  ["brasileirao", "Brasileirao"], ["argentina", "Argentine Liga"],
+];
+const BXI_EUROPE = ["pl", "laliga", "seriea", "bundesliga", "ligue1", "eredivisie", "primeiraliga"];
+const BXI_WORLD = [...BXI_EUROPE, "saudi", "mls", "brasileirao", "argentina"];
+function bxiCentre(arr) { const out = []; [...arr].sort((a, b) => b.rating - a.rating).forEach((p, i) => { if (i % 2 === 0) out.push(p); else out.unshift(p); }); return out; }
+function bxiPick(pool, formation, minMinutes, maxPerClub) {
+  const [d, m, f] = CXI_FORMATIONS[formation];
+  const ok = pool.filter(p => p.rating && p.minutes >= minMinutes).sort((a, b) => b.rating - a.rating);
+  const used = new Set(), club = {};
+  const can = (p) => !used.has(p.id) && (!maxPerClub || (club[p.team?.id] || 0) < maxPerClub);
+  const add = (p) => { used.add(p.id); club[p.team?.id] = (club[p.team?.id] || 0) + 1; };
+  const take = (pos, n) => { const got = []; for (const p of ok) { if (got.length >= n) break; if (p.position === pos && can(p)) { add(p); got.push(p); } } return got; };
+  const rows = [take("Goalkeeper", 1), take("Defender", d), take("Midfielder", m), take("Attacker", f)];
+  const need = [1, d, m, f];
+  [3, 2, 1].forEach(ri => { while (rows[ri].length < need[ri]) { const nx = ok.find(p => p.position !== "Goalkeeper" && can(p)); if (!nx) break; add(nx); rows[ri].push(nx); } });
+  return [rows[0], bxiCentre(rows[1]), bxiCentre(rows[2]), bxiCentre(rows[3])];
+}
+function BestXIGraphic({ mode }) {
+  const cardRef = useRef(null);
+  const [leagueKey, setLeagueKey] = useState("pl");
+  const [chosen, setChosen] = useState(mode === "world" ? BXI_WORLD : BXI_EUROPE);
+  const [byLeague, setByLeague] = useState({});
+  const [loading, setLoading] = useState("");
+  const [error, setError] = useState("");
+  const [formation, setFormation] = useState("4-3-3");
+  const [minMinutes, setMinMinutes] = useState(900);
+  const [maxClub, setMaxClub] = useState(mode === "league" ? 0 : 2);
+  const [slots, setSlots] = useState({});
+  const [downloading, setDownloading] = useState(false);
+
+  const keys = mode === "league" ? [leagueKey] : chosen;
+  const nameOf = (k) => (BXI_LEAGUES.find(x => x[0] === k) || [k, k])[1];
+  const clean = (n) => String(n || "").replace(/&apos;|&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  const pool = (() => {
+    // A player who moved league mid-season can appear twice; keep the entry with the most minutes.
+    const m = new Map();
+    keys.flatMap(k => (byLeague[k]?.players || []).map(p => ({ ...p, name: clean(p.name), lk: k }))).forEach(p => { const o = m.get(p.id); if (!o || p.minutes > o.minutes) m.set(p.id, p); });
+    return [...m.values()];
+  })();
+  const ready = keys.length > 0 && keys.every(k => byLeague[k]);
+  const [dN, mN, fN] = CXI_FORMATIONS[formation];
+  const counts = [1, dN, mN, fN];
+  const rowLabels = ["Goalkeeper", "Defenders", "Midfielders", "Forwards"];
+  const rowPos = ["Goalkeeper", "Defender", "Midfielder", "Attacker"];
+  const rows = counts.map((n, ri) => Array.from({ length: n }, (_, pi) => { const id = slots[`${ri}-${pi}`]; return id ? pool.find(x => String(x.id) === String(id)) || null : null; }));
+  const picked = rows.flat().filter(Boolean);
+  const topRating = picked.length ? Math.max(...picked.map(p => p.rating || 0)) : 0;
+  const rowY = [81.5, 64, 46.5, 29];
+  const sel = { background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontFamily: "inherit", fontSize: 14, padding: "8px 10px" };
+
+  const fill = (src = pool, f = formation, mm = minMinutes, mc = maxClub) => {
+    const picks = bxiPick(src, f, mm, mc), next = {};
+    picks.forEach((row, ri) => row.forEach((p, pi) => { if (p) next[`${ri}-${pi}`] = p.id; }));
+    setSlots(next);
+  };
+  const load = async () => {
+    setError(""); setSlots({});
+    const merged = { ...byLeague };
+    try {
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (merged[k]) continue;
+        setLoading(`Loading ${nameOf(k)} (${i + 1} of ${keys.length})...`);
+        const r = await fetch(`/api/team-stats?mode=bestxi&leagueId=${k}&minMinutes=300`);
+        const d = await r.json();
+        if (!d.players?.length) throw new Error(`No player ratings found for ${nameOf(k)}${d.error ? ": " + d.error : ""}`);
+        merged[k] = d;
+        setByLeague({ ...merged });
+      }
+      const dm = new Map();
+      keys.flatMap(k => (merged[k]?.players || []).map(p => ({ ...p, name: clean(p.name), lk: k }))).forEach(p => { const o = dm.get(p.id); if (!o || p.minutes > o.minutes) dm.set(p.id, p); });
+      fill([...dm.values()]);
+    } catch (e) { setError(e.message); }
+    setLoading("");
+  };
+  const choose = (key, id) => setSlots(prev => { const n = { ...prev }; if (!id) { delete n[key]; return n; } Object.keys(n).forEach(k => { if (String(n[k]) === String(id)) delete n[k]; }); n[key] = id; return n; });
+  const changeFormation = (f) => { const [d, m, fw] = CXI_FORMATIONS[f]; const cap = [1, d, m, fw]; setSlots(prev => { const n = {}; Object.keys(prev).forEach(k => { const [r, i] = k.split("-").map(Number); if (i < cap[r]) n[k] = prev[k]; }); return n; }); setFormation(f); };
+  const toggle = (k) => setChosen(c => c.includes(k) ? c.filter(x => x !== k) : [...c, k]);
+
+  const title = mode === "league" ? nameOf(leagueKey) : mode === "europe" ? "Europe Best XI" : "World Best XI";
+  const season = byLeague[keys[0]]?.season;
+  const seasonTxt = season ? `${season}/${String(Number(season) + 1).slice(2)}` : "";
+  const sub = mode === "league" ? `Starting XI${seasonTxt ? " · " + seasonTxt : ""}` : `${keys.length} leagues${seasonTxt ? " · " + seasonTxt : ""}`;
+  const leagueLogo = mode === "league" ? byLeague[leagueKey]?.leagueLogo : null;
+  const download = async () => { setDownloading(true); try { await downloadCardImage(cardRef.current, `deep433-${mode}-best-xi.png`); } catch { alert("Download failed"); } setDownloading(false); };
+  const clubColor = (name) => { const t = String(name || "").toLowerCase(); const h = CXI_COLORS.find(([k]) => t.includes(k)); return h ? h[1] : "#a78bfa"; };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {mode === "league" ? (
+        <select value={leagueKey} onChange={e => { setLeagueKey(e.target.value); setSlots({}); }} style={sel}>
+          {BXI_LEAGUES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+        </select>
+      ) : (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {BXI_LEAGUES.map(([k, n]) => { const on = chosen.includes(k); return <button key={k} onClick={() => { toggle(k); setSlots({}); }} style={{ background: on ? "#facc15" : "#13131f", color: on ? "#1a1400" : "#e2e8f0", border: "1px solid #2a2a3a", borderRadius: 14, cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "5px 10px" }}>{n}</button>; })}
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <select value={formation} onChange={e => changeFormation(e.target.value)} style={{ ...sel, flex: 1 }}>{Object.keys(CXI_FORMATIONS).map(k => <option key={k} value={k}>{k}</option>)}</select>
+        <select value={minMinutes} onChange={e => setMinMinutes(Number(e.target.value))} style={{ ...sel, flex: 1 }}>{[300, 600, 900, 1200, 1800].map(v => <option key={v} value={v}>{v}+ minutes</option>)}</select>
+        <select value={maxClub} onChange={e => setMaxClub(Number(e.target.value))} style={{ ...sel, flex: 1 }}><option value={0}>No club limit</option><option value={1}>Max 1 per club</option><option value={2}>Max 2 per club</option><option value={3}>Max 3 per club</option></select>
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button onClick={load} disabled={!!loading || !keys.length} style={{ ...sel, cursor: "pointer", flex: 2, fontWeight: 800, background: "#facc15", color: "#1a1400" }}>{loading ? "Loading..." : ready ? "Reload / rebuild XI" : "Build XI"}</button>
+        {ready && <button onClick={() => fill()} style={{ ...sel, cursor: "pointer", flex: 1, fontWeight: 700 }}>Re-pick</button>}
+      </div>
+      {loading && <div style={{ color: "#e2e8f0", fontSize: 14 }}>{loading} Each league is kept for 6 hours after the first load.</div>}
+      {error && <div style={{ color: "#f87171", fontSize: 14 }}>{error}</div>}
+      {ready && (
+        <>
+          <div style={{ background: "#13131f", borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ fontSize: 12, color: "#94a3b8" }}>The XI is picked automatically. Swap anyone below (top 40 by rating for that position).</div>
+            {rows.map((row, ri) => row.map((p, pi) => (
+              <div key={`${ri}-${pi}`} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <div style={{ width: 92, fontSize: 12, color: "#94a3b8", fontWeight: 700 }}>{rowLabels[ri]} {ri === 0 ? "" : pi + 1}</div>
+                <select value={slots[`${ri}-${pi}`] || ""} onChange={e => choose(`${ri}-${pi}`, e.target.value)} style={{ ...sel, flex: 1, fontSize: 13, padding: "6px 8px" }}>
+                  <option value="">Choose player</option>
+                  {pool.filter(x => x.position === rowPos[ri] && x.rating && x.minutes >= minMinutes).sort((a, b) => b.rating - a.rating).slice(0, 40).map(x => (
+                    <option key={x.id} value={x.id}>{motmSurname(x.name)} · {x.team?.name} · {x.rating.toFixed(2)}</option>
+                  ))}
+                </select>
+              </div>
+            )))}
+          </div>
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={460}>
+            <div style={{ position: "relative", width: "100%", aspectRatio: "3 / 4", overflow: "hidden", background: "repeating-linear-gradient(180deg, #0f4a27 0%, #0f4a27 7%, #135c2f 7%, #135c2f 14%)" }}>
+              <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "27%", background: "linear-gradient(180deg, rgba(76,29,149,0.95), rgba(30,16,70,0.75) 65%, transparent)" }} />
+              <div style={{ position: "absolute", left: "4%", right: "4%", top: "24%", bottom: "8%", border: "2px solid rgba(255,255,255,0.4)", boxSizing: "border-box" }}>
+                <div style={{ position: "absolute", left: 0, right: 0, top: "50%", height: 0, borderTop: "2px solid rgba(255,255,255,0.4)" }} />
+                <div style={{ position: "absolute", left: "50%", top: "50%", width: "26%", aspectRatio: "1", marginLeft: "-13%", marginTop: "-13%", borderRadius: "50%", border: "2px solid rgba(255,255,255,0.4)", boxSizing: "border-box" }} />
+                <div style={{ position: "absolute", left: "24%", right: "24%", top: 0, height: "14%", border: "2px solid rgba(255,255,255,0.4)", borderTop: "none", boxSizing: "border-box" }} />
+                <div style={{ position: "absolute", left: "24%", right: "24%", bottom: 0, height: "14%", border: "2px solid rgba(255,255,255,0.4)", borderBottom: "none", boxSizing: "border-box" }} />
+              </div>
+              <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "54px 10px 0", textAlign: "center" }}>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 46, fontWeight: 900, letterSpacing: 4, textTransform: "uppercase", color: "#ffffff", lineHeight: 1, textShadow: "0 2px 12px rgba(0,0,0,0.7)", whiteSpace: "nowrap" }}>{title}</div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 6 }}>
+                  {leagueLogo && <img src={leagueLogo} alt="" crossOrigin="anonymous" style={{ width: 26, height: 26, objectFit: "contain" }} />}
+                  <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 4, color: "#fbbf24", textTransform: "uppercase" }}>{sub}</div>
+                </div>
+              </div>
+              {rows.map((row, ri) => cxiRowXs(row.length).map((x, pi) => {
+                const p = row[pi];
+                const big = row.length < 5;
+                const size = big ? 64 : 58, boxW = big ? 104 : 86, pillFs = big ? 19 : 17;
+                const box = { position: "absolute", left: `${x}%`, top: `${rowY[ri]}%`, width: boxW, marginLeft: -boxW / 2, marginTop: -size / 2, textAlign: "center" };
+                if (!p) return <div key={`${ri}-${pi}`} style={box}><div style={{ width: size, height: size, borderRadius: "50%", border: "3px dashed rgba(255,255,255,0.5)", boxSizing: "border-box", margin: "0 auto", color: "rgba(255,255,255,0.7)", fontSize: 32, lineHeight: `${size - 6}px`, fontWeight: 700 }}>+</div></div>;
+                const top = p.rating === topRating, c = top ? "#facc15" : clubColor(p.team?.name);
+                const surname = motmSurname(p.name);
+                const nameFs = (big ? 21 : 17) * Math.max(0.72, Math.min(1, 8 / Math.max(surname.length, 1)));
+                const photoStyle = { width: size, height: size, borderRadius: "50%", objectFit: "cover", border: `4px solid ${c}`, boxSizing: "border-box", background: "#0a0f0a", boxShadow: top ? "0 0 0 4px rgba(250,204,21,0.4), 0 6px 14px rgba(0,0,0,0.6)" : "0 6px 14px rgba(0,0,0,0.6)", display: "block" };
+                return (
+                  <div key={`${ri}-${pi}`} style={box}>
+                    <div style={{ position: "relative", width: size, margin: "0 auto" }}>
+                      {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={photoStyle} /> : <div style={photoStyle} />}
+                      <div style={{ position: "absolute", top: -8, right: -16, padding: "0 7px", borderRadius: 8, fontFamily: CXI_FONT, fontWeight: 900, fontSize: pillFs, lineHeight: 1.3, background: c, color: cxiInk(c), border: "2px solid #0a0a12", boxShadow: "0 3px 8px rgba(0,0,0,0.5)", whiteSpace: "nowrap" }}>{p.rating.toFixed(2)}</div>
+                      {p.team?.logo && <div style={{ position: "absolute", bottom: -4, left: -12, width: 28, height: 28, borderRadius: "50%", background: "#ffffff", border: "2px solid #0a0a12", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}><img src={p.team.logo} alt="" crossOrigin="anonymous" style={{ width: 20, height: 20, objectFit: "contain" }} /></div>}
+                    </div>
+                    <div style={{ display: "inline-block", maxWidth: boxW + 8, marginTop: 4, padding: "1px 6px 0", background: top ? "#facc15" : "#0a0a12", color: top ? "#1a1400" : "#ffffff", fontFamily: CXI_FONT, fontWeight: 900, fontSize: nameFs, letterSpacing: 0.3, textTransform: "uppercase", lineHeight: 1.2, borderBottom: `3px solid ${c}`, whiteSpace: "nowrap", boxSizing: "border-box" }}>{surname}</div>
+                  </div>
+                );
+              }))}
+              <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "14px 8px 9px", background: "linear-gradient(0deg, rgba(8,8,16,0.9), rgba(8,8,16,0.6) 70%, transparent)", textAlign: "center", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#cbd5e1" }}>Deep433 rating · only on Deep433</div>
+            </div>
+          </GraphicCard>
+          {picked.length < 11 && <div style={{ color: "#fbbf24", fontSize: 13 }}>{picked.length} of 11 chosen. Lower the minutes or loosen the club limit to fill the rest, or pick by hand.</div>}
+          <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>{downloading ? "Generating..." : "⬇ Download PNG"}</button>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─── FORM CARD ───────────────────────────────────────────────────────────────
 // Last five results, goals scored and conceded, plus optional match stats, for two teams side by side or for one team.
 const FORM_COL = { W: "#22c55e", D: "#94a3b8", L: "#ef4444" };
@@ -14979,7 +15159,7 @@ const LAB_META = {
   teamnews: ["Team News", "list", "matches"], predictedlineup: ["Predicted XI", "list", "matches"], halftime: ["Halftime", "clock", "matches"],
   timing: ["Goal Timing", "clock", "matches"], fixtureresults: ["Fixtures", "calendar", "matches"], watchalong: ["Listen Along", "mic", "matches"],
   beyondscoresheet: ["Beyond Scoresheet", "target", "matches"], recap: ["Recap", "list", "matches"], bracket: ["Bracket", "trophy", "matches"],
-  h2h: ["Player H2H", "swords", "players"], combinedxi: ["Combined XI", "star", "matches"], formcard: ["Form Card", "chart", "matches"], player: ["Ratings", "star", "players"], playertrajectory: ["Trajectory", "chart", "players"],
+  h2h: ["Player H2H", "swords", "players"], combinedxi: ["Combined XI", "star", "matches"], leaguexi: ["League XI", "star", "players"], europexi: ["Europe XI", "star", "players"], worldxi: ["World XI", "star", "players"], formcard: ["Form Card", "chart", "matches"], player: ["Ratings", "star", "players"], playertrajectory: ["Trajectory", "chart", "players"],
   glove: ["Golden Glove", "shield", "players"], gameweekrating: ["GW Rating", "star", "players"], valuation: ["Valuation", "target", "players"],
   transfer: ["Transfer Fit", "swap", "players"], transferalert: ["Transfer Alerts", "swap", "players"], euroassists: ["Europe Players", "target", "players"],
   teamofweek: ["Team of Week", "star", "players"], percentileradar: ["Percentile Radar", "target", "players"], positionradar: ["Position Radar", "target", "players"],
@@ -15097,6 +15277,9 @@ export default function DataGraphics({ history = [], supabase }) {
     { id: "playerboard", label: "🧑 Player stat of the day" },
     { id: "player",   label: "⭐ Player Ratings" },
     { id: "combinedxi", label: "🧩 Combined XI" },
+    { id: "leaguexi", label: "⭐ League Starting XI" },
+    { id: "europexi", label: "🇪🇺 Europe Best XI" },
+    { id: "worldxi", label: "🌍 World Best XI" },
     { id: "formcard", label: "📈 Form card" },
     { id: "top",      label: "🥇 Leaderboard" },
     { id: "team",     label: "🛡 Team Stats" },
@@ -15174,6 +15357,9 @@ export default function DataGraphics({ history = [], supabase }) {
       {activeSection === "playerboard" && <PlayerBoardGraphic />}
       {activeSection === "player"   && <PlayerRatingsGraphic />}
       {activeSection === "combinedxi" && <CombinedXIGraphic />}
+      {activeSection === "leaguexi" && <BestXIGraphic key="league" mode="league" />}
+      {activeSection === "europexi" && <BestXIGraphic key="europe" mode="europe" />}
+      {activeSection === "worldxi" && <BestXIGraphic key="world" mode="world" />}
       {activeSection === "formcard" && <FormCardGraphic />}
       {activeSection === "top"      && <TopScorersGraphic />}
       {activeSection === "team"     && <TeamStatsGraphic />}
