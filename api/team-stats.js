@@ -47,6 +47,10 @@ const LEAGUE_MAP = {
   danishsl:     { id: 119, season: 2026 },
   eliteserien:  { id: 103, season: 2026 },
   serbiasl:     { id: 286, season: 2026 },
+  saudi:        { id: 307, season: 2026 },
+  mls:          { id: 253, season: 2026 },
+  brasileirao:  { id: 71,  season: 2026 },
+  argentina:    { id: 128, season: 2026 },
 };
 
 export default async function handler(req, res) {
@@ -745,6 +749,54 @@ export default async function handler(req, res) {
   // ── Last N finished matches for one team, for the Form card ──
   // Optional leagueId limits it to that competition; without it every competition counts.
   // Always returns goals for and against; match statistics (shots, possession, corners, xG) come from one extra request per match.
+  // ── Best XI pool: the top rated players of one league, by position (for the League, Europe and World XI cards) ──
+  // One league per call so each call stays well inside the function time limit; the card calls it once per league.
+  if (mode === "bestxi") {
+    const lg = LEAGUE_MAP[leagueId];
+    if (!lg) return res.status(400).json({ error: "Unknown leagueId" });
+    try {
+      const season = req.query.season || lg.season;
+      const floor = Math.max(0, parseInt(req.query.minMinutes) || 300);
+      const H = { "x-apisports-key": apiKey };
+      const getPage = (p) => fetchWithRetry(`https://v3.football.api-sports.io/players?league=${lg.id}&season=${season}&page=${p}`, H, d => Array.isArray(d?.response));
+      const first = await getPage(1);
+      if (!first) return res.status(200).json({ players: [], error: "API did not respond" });
+      const total = Math.min(first.paging?.total || 1, 45);
+      const pages = [first];
+      for (let p = 2; p <= total; p += 6) {
+        const batch = [];
+        for (let q = p; q < Math.min(p + 6, total + 1); q++) batch.push(getPage(q));
+        pages.push(...(await Promise.all(batch)));
+      }
+      const players = [];
+      let leagueLogo = null;
+      for (const pg of pages) {
+        for (const row of pg?.response || []) {
+          const sts = (row.statistics || []).filter(x => x.league?.id === lg.id && x.games?.rating);
+          if (!sts.length) continue;
+          const st = sts.sort((a, b) => (b.games?.minutes || 0) - (a.games?.minutes || 0))[0];
+          const minutes = sts.reduce((a, x) => a + (x.games?.minutes || 0), 0);
+          if (minutes < floor) continue;
+          leagueLogo = leagueLogo || st.league?.logo;
+          players.push({
+            id: row.player?.id, name: row.player?.name, photo: row.player?.photo,
+            position: st.games?.position, rating: parseFloat(st.games.rating), minutes,
+            goals: st.goals?.total || 0, assists: st.goals?.assists || 0,
+            team: { id: st.team?.id, name: st.team?.name, logo: st.team?.logo },
+          });
+        }
+      }
+      const cap = { Goalkeeper: 10, Defender: 20, Midfielder: 20, Attacker: 20 };
+      const out = [];
+      for (const pos of Object.keys(cap)) out.push(...players.filter(x => x.position === pos).sort((a, b) => b.rating - a.rating).slice(0, cap[pos]));
+      const missing = pages.filter(x => !x).length;
+      res.setHeader("Cache-Control", "s-maxage=21600, stale-while-revalidate=3600");
+      return res.status(200).json({ players: out, season, leagueLogo, missingPages: missing });
+    } catch (err) {
+      return res.status(200).json({ players: [], error: err.message });
+    }
+  }
+
   if (mode === "teamform") {
     if (!teamId) return res.status(400).json({ error: "teamId required" });
     const hdr = { "x-apisports-key": apiKey };
