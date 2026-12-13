@@ -776,7 +776,7 @@ function getZone(position, totalRows, leagueId) {
   return null;
 }
 
-function FormDots({ form }) {
+function FormDots({ form, size = 13, gap = 2, fs = 8, ringLatest = false }) {
   if (!form) return <span style={{ fontSize: 10, color: "#444" }}>—</span>;
   const results = form.slice(-5).split("");
   const style = (r) => {
@@ -785,11 +785,12 @@ function FormDots({ form }) {
     return { background: "#94a3b8", color: "#0a0f0a" }; // draw
   };
   return (
-    <div style={{ display: "flex", gap: 2, justifyContent: "center" }}>
+    <div style={{ display: "flex", gap, justifyContent: "center", alignItems: "center" }}>
       {results.map((r, i) => (
         <div key={i} style={{
-          width: 13, height: 13, borderRadius: "50%", fontSize: 8, fontWeight: 900,
-          display: "flex", alignItems: "center", justifyContent: "center",
+          width: size, height: size, borderRadius: "50%", fontSize: fs, fontWeight: 900,
+          display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box",
+          ...(ringLatest && i === results.length - 1 ? { boxShadow: "0 0 0 2px #ffffff" } : {}),
           ...style(r),
         }}>{r}</div>
       ))}
@@ -805,6 +806,7 @@ function LeagueTableGraphic() {
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [highlightTeam, setHighlightTeam] = useState("");
+  const [showWDL, setShowWDL] = useState(false); // W D L columns are off by default so the table stays big and easy to read on X
 
   const fetchTable = async (id) => {
     setLoading(true); setError(""); setRows([]);
@@ -828,6 +830,7 @@ function LeagueTableGraphic() {
   };
 
   const leagueLabel = LEAGUE_TABLE_OPTIONS.find(l => l.id === leagueId)?.label || "League";
+  const cols = showWDL ? "5px 26px 1fr 24px 24px 24px 24px 36px 118px 40px" : "5px 26px 1fr 28px 40px 118px 44px";
   const zonesPresent = [...new Map(
     rows.map(row => getZone(row.position, rows.length, leagueId)).filter(Boolean).map(z => [z.key, z])
   ).values()];
@@ -850,6 +853,10 @@ function LeagueTableGraphic() {
         placeholder="Highlight a team (optional, e.g. Arsenal)"
         style={{ width: "100%", background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontSize: 13, padding: "8px 12px", outline: "none", fontFamily: "inherit" }}
       />
+      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#e2e8f0", cursor: "pointer" }}>
+        <input type="checkbox" checked={showWDL} onChange={e => setShowWDL(e.target.checked)} />
+        Show won, drawn, lost columns (smaller text)
+      </label>
 
       {loading && <div style={{ textAlign: "center", color: "#e2e8f0", fontSize: 16, padding: "20px 0" }}>Loading table...</div>}
       {error && <div style={{ color: "#f87171", fontSize: 16 }}>{error}</div>}
@@ -857,40 +864,38 @@ function LeagueTableGraphic() {
       {rows.length > 0 && (
         <>
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
-            <div style={{ padding: "44px 12px 18px" }}>
+            <div style={{ padding: "50px 12px 20px" }}>
               {/* Header */}
-              <div style={{ textAlign: "center", marginBottom: 4 }}>
-                <span style={{
-                  fontSize: 19, fontWeight: 900, color: "#f0f0f0", letterSpacing: 0.3,
-                }}>{leagueLabel}</span>
+              <div style={{ textAlign: "center", marginBottom: 2 }}>
+                <span style={{ fontSize: 28, fontWeight: 900, color: "#f0f0f0", letterSpacing: 0.3 }}>{leagueLabel}</span>
               </div>
               <div style={{ textAlign: "center", marginBottom: 14 }}>
-                <span style={{ fontSize: 10, color: "#94a3b8", fontWeight: 700, textTransform: "uppercase", letterSpacing: 1.5 }}>
+                <span style={{ fontSize: 14, color: "#fbbf24", fontWeight: 800, textTransform: "uppercase", letterSpacing: 2 }}>
                   Table · Matchday {Math.max(...rows.map(r => r.played || 0))}
                 </span>
               </div>
 
               {/* Column headers */}
-              <div style={{ display: "grid", gridTemplateColumns: "5px 22px 1fr 22px 22px 22px 22px 32px 62px 38px", gap: 3, fontSize: 8.5, color: "#94a3b8", fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.4, padding: "0 6px 6px", borderBottom: "1px solid #23232f", marginBottom: 2 }}>
+              <div style={{ display: "grid", gridTemplateColumns: cols, gap: 3, fontSize: 11, color: "#94a3b8", fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.4, padding: "0 6px 6px", borderBottom: "1px solid #23232f", marginBottom: 3, alignItems: "end" }}>
                 <div />
                 <div style={{ textAlign: "center" }}>#</div>
                 <div>Team</div>
                 <div style={{ textAlign: "center" }}>P</div>
-                <div style={{ textAlign: "center" }}>W</div>
-                <div style={{ textAlign: "center" }}>D</div>
-                <div style={{ textAlign: "center" }}>L</div>
+                {showWDL && <><div style={{ textAlign: "center" }}>W</div><div style={{ textAlign: "center" }}>D</div><div style={{ textAlign: "center" }}>L</div></>}
                 <div style={{ textAlign: "center" }}>GD</div>
-                <div style={{ textAlign: "center" }}>Form</div>
+                <div style={{ textAlign: "center" }}>Last 5</div>
                 <div style={{ textAlign: "center" }}>Pts</div>
               </div>
 
               {rows.map((row, idx) => {
                 const isHighlighted = highlightTeam && row.team?.toLowerCase().includes(highlightTeam.toLowerCase());
                 const zone = getZone(row.position, rows.length, leagueId);
+                const numFs = showWDL ? 13 : 15;
+                const numStyle = { fontSize: numFs, fontWeight: 700, color: "#d5dae4", textAlign: "center" };
                 return (
                   <div key={row.position} style={{
-                    display: "grid", gridTemplateColumns: "5px 22px 1fr 22px 22px 22px 22px 32px 62px 38px", gap: 3,
-                    alignItems: "center", padding: "7px 6px", borderRadius: 7,
+                    display: "grid", gridTemplateColumns: cols, gap: 3,
+                    alignItems: "center", padding: "6px 6px", borderRadius: 7,
                     marginBottom: 2,
                     background: isHighlighted
                       ? "linear-gradient(90deg, #4ade8022, #4ade8008)"
@@ -900,23 +905,21 @@ function LeagueTableGraphic() {
                   }}>
                     <div style={{ width: 3, height: "100%", borderRadius: 2, background: zone ? zone.color : "transparent" }} />
                     <div style={{
-                      width: 20, height: 20, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center",
-                      fontSize: 10.5, fontWeight: 900, color: isHighlighted ? "#4ade80" : "#94a3b8",
+                      width: 24, height: 24, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center",
+                      fontSize: 13, fontWeight: 900, color: isHighlighted ? "#4ade80" : "#cbd5e1",
                       background: isHighlighted ? "#4ade8022" : "#1e1e2c",
                     }}>{row.position}</div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                      {row.logo && <img src={row.logo} alt="" crossOrigin="anonymous" style={{ width: 18, height: 18, objectFit: "contain", flexShrink: 0 }} />}
-                      <span style={{ fontSize: 11.5, fontWeight: isHighlighted ? 800 : 600, color: "#f0f0f0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.team}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                      {row.logo && <img src={row.logo} alt="" crossOrigin="anonymous" style={{ width: 24, height: 24, objectFit: "contain", flexShrink: 0 }} />}
+                      <span style={{ fontSize: showWDL ? (String(row.team || "").length > 14 ? 12 : 13.5) : (String(row.team || "").length > 14 ? 14.5 : 16), fontWeight: isHighlighted ? 900 : 700, color: "#ffffff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.team}</span>
                     </div>
-                    <div style={{ fontSize: 11, color: "#c4c9d4", textAlign: "center" }}>{row.played}</div>
-                    <div style={{ fontSize: 11, color: "#c4c9d4", textAlign: "center" }}>{row.won}</div>
-                    <div style={{ fontSize: 11, color: "#c4c9d4", textAlign: "center" }}>{row.drawn}</div>
-                    <div style={{ fontSize: 11, color: "#c4c9d4", textAlign: "center" }}>{row.lost}</div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: row.goalDiff > 0 ? "#4ade80" : row.goalDiff < 0 ? "#f87171" : "#c4c9d4", textAlign: "center" }}>{row.goalDiff > 0 ? "+" : ""}{row.goalDiff}</div>
-                    <FormDots form={row.form} />
+                    <div style={numStyle}>{row.played}</div>
+                    {showWDL && <><div style={numStyle}>{row.won}</div><div style={numStyle}>{row.drawn}</div><div style={numStyle}>{row.lost}</div></>}
+                    <div style={{ ...numStyle, fontWeight: 800, color: row.goalDiff > 0 ? "#4ade80" : row.goalDiff < 0 ? "#f87171" : "#d5dae4" }}>{row.goalDiff > 0 ? "+" : ""}{row.goalDiff}</div>
+                    <FormDots form={row.form} size={19} gap={4} fs={11} ringLatest />
                     <div style={{ textAlign: "center" }}>
                       <span style={{
-                        display: "inline-block", fontSize: 12.5, fontWeight: 900, color: "#0a0f0a",
+                        display: "inline-block", fontSize: 17, fontWeight: 900, color: "#0a0f0a",
                         background: "linear-gradient(135deg,#fbbf24,#f59e0b)", borderRadius: 6, padding: "2px 8px",
                       }}>{row.points}</span>
                     </div>
@@ -924,13 +927,16 @@ function LeagueTableGraphic() {
                 );
               })}
 
-              {/* Zone legend */}
+              {/* Legend: how to read the form dots, then the zones */}
+              <div style={{ textAlign: "center", marginTop: 12, paddingTop: 10, borderTop: "1px solid #23232f", fontSize: 12, fontWeight: 700, color: "#cbd5e1" }}>
+                Last 5 league matches: oldest on the left, latest on the right (ringed)
+              </div>
               {zonesPresent.length > 0 && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center", marginTop: 14, paddingTop: 10, borderTop: "1px solid #23232f" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "center", marginTop: 8 }}>
                   {zonesPresent.map(z => (
                     <div key={z.key} style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                      <div style={{ width: 8, height: 8, borderRadius: 2, background: z.color }} />
-                      <span style={{ fontSize: 9, color: "#94a3b8", fontWeight: 600 }}>{z.label}</span>
+                      <div style={{ width: 10, height: 10, borderRadius: 2, background: z.color }} />
+                      <span style={{ fontSize: 12, color: "#cbd5e1", fontWeight: 700 }}>{z.label}</span>
                     </div>
                   ))}
                 </div>
@@ -1997,6 +2003,224 @@ function BestXIGraphic({ mode }) {
             </div>
           </GraphicCard>
           {picked.length < 11 && <div style={{ color: "#fbbf24", fontSize: 13 }}>{picked.length} of 11 chosen. Lower the minutes or loosen the club limit to fill the rest, or pick by hand.</div>}
+          <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>{downloading ? "Generating..." : "⬇ Download PNG"}</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── STARTING XI (confirmed line-up or hand picked, one team) ────────────────
+// Rows run from the goalkeeper (bottom) up to the forwards (top). Fixed pixel sizes designed for the 460px download width.
+const SXI_FORMS = {
+  "4-3-3": [1, 4, 3, 3], "4-2-3-1": [1, 4, 2, 3, 1], "4-4-2": [1, 4, 4, 2], "4-1-4-1": [1, 4, 1, 4, 1], "4-4-1-1": [1, 4, 4, 1, 1],
+  "3-5-2": [1, 3, 5, 2], "3-4-3": [1, 3, 4, 3], "3-4-2-1": [1, 3, 4, 2, 1], "5-3-2": [1, 5, 3, 2], "5-4-1": [1, 5, 4, 1],
+};
+// Confirmed line-ups carry a grid ("row:col") per player. Without it, fall back to goalkeeper / defender / midfielder / forward.
+function sxiRowsFromLineup(players, formation) {
+  const withGrid = (players || []).filter(p => p.grid && /^\d+:\d+$/.test(p.grid));
+  if (withGrid.length >= 10) {
+    const byRow = {};
+    withGrid.forEach(p => { const [r, c] = p.grid.split(":").map(Number); (byRow[r] = byRow[r] || []).push({ ...p, col: c }); });
+    return Object.keys(byRow).map(Number).sort((a, b) => a - b).map(r => byRow[r].sort((a, b) => a.col - b.col));
+  }
+  const order = ["G", "D", "M", "F"];
+  const rows = order.map(k => (players || []).filter(p => String(p.position || "").charAt(0).toUpperCase() === k));
+  return rows.filter(r => r.length);
+}
+function StartingXIGraphic() {
+  const cardRef = useRef(null);
+  const [src, setSrc] = useState("confirmed");
+  const [fx, setFx] = useState(null);
+  const [lineup, setLineup] = useState(null);
+  const [side, setSide] = useState("home");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [team, setTeam] = useState(null);
+  const [query, setQuery] = useState("");
+  const [sugg, setSugg] = useState([]);
+  const [squad, setSquad] = useState([]);
+  const [formation, setFormation] = useState("4-3-3");
+  const [slots, setSlots] = useState({});
+  const [opp, setOpp] = useState("");
+  const [extra, setExtra] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const sel = { background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontFamily: "inherit", fontSize: 14, padding: "8px 10px" };
+  const inp = { ...sel, width: "100%", boxSizing: "border-box", fontSize: 15, padding: "10px 12px" };
+  const clean = (n) => String(n || "").replace(/&apos;|&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+
+  const loadLineup = async (f) => {
+    setFx(f); setLineup(null); setError(""); setSide("home");
+    if (!f.fixtureId) { setError("No fixture ID available for this match."); return; }
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ fixtureId: f.fixtureId });
+      if (f.home) params.set("homeTeam", f.home);
+      if (f.away) params.set("awayTeam", f.away);
+      const d = await fetch(`/api/match-lineup?${params}`).then(r => r.json());
+      if (!d.available || !d.home?.players?.length) throw new Error("Lineup not confirmed yet. Check back closer to kick-off, or switch to Pick my own.");
+      setLineup(d);
+    } catch (e) { setError(e.message); }
+    setLoading(false);
+  };
+  const search = async (q) => {
+    setQuery(q); setTeam(null); setSquad([]); setSlots({});
+    if (q.length < 3) { setSugg([]); return; }
+    try { const d = await fetch(`/api/team-stats?mode=teamsearch&query=${encodeURIComponent(q)}`).then(r => r.json()); setSugg(d.teams || []); } catch {}
+  };
+  const chooseTeam = async (t) => {
+    setTeam(t); setQuery(t.name); setSugg([]); setLoading(true); setError("");
+    try {
+      const d = await fetch(`/api/team-stats?mode=teamsquad&teamId=${t.id}`).then(r => r.json());
+      if (!d.players?.length) throw new Error("No squad found for this team.");
+      setSquad(d.players.map(p => ({ ...p, name: clean(p.name) })));
+    } catch (e) { setError(e.message); }
+    setLoading(false);
+  };
+
+  // What the card draws: rows from the goalkeeper up, plus team details.
+  let rowsData = [], teamName = "", teamLogo = null, formTxt = "", oppName = "";
+  if (src === "confirmed" && lineup) {
+    const L = side === "home" ? lineup.home : lineup.away;
+    if (L) {
+      teamName = L.team || (side === "home" ? fx?.home : fx?.away) || "";
+      teamLogo = L.logo || (side === "home" ? fx?.homeLogo : fx?.awayLogo) || null;
+      formTxt = L.formation || "";
+      oppName = (side === "home" ? fx?.away : fx?.home) || "";
+      rowsData = sxiRowsFromLineup(L.players, L.formation).map(r => r.map(p => ({ name: clean(p.name), number: p.number, photo: p.photo })));
+    }
+  } else if (src === "pick" && team) {
+    const shape = SXI_FORMS[formation];
+    teamName = team.name; teamLogo = team.logo; formTxt = formation; oppName = opp;
+    rowsData = shape.map((n, ri) => Array.from({ length: n }, (_, pi) => { const id = slots[`${ri}-${pi}`]; const p = id ? squad.find(x => String(x.id) === String(id)) : null; return p ? { name: p.name, number: p.number, photo: p.photo } : null; }));
+  }
+  const nRows = rowsData.length;
+  const filled = rowsData.flat().filter(Boolean).length;
+  const [tc] = cxiTeamColors(teamName, "");
+  const defaultExtra = [oppName ? `vs ${oppName}` : "", src === "confirmed" ? (fx?.leagueLabel || "") : ""].filter(Boolean).join(" · ");
+  const extraTxt = extra.trim() || defaultExtra;
+  const dense = nRows >= 5;
+  const yTop = dense ? 33 : 34, yBot = dense ? 85 : 82;
+  const rowYs = rowsData.map((_, i) => nRows > 1 ? yBot - (i * (yBot - yTop)) / (nRows - 1) : yBot);
+  const choose = (key, id) => setSlots(prev => { const n = { ...prev }; if (!id) { delete n[key]; return n; } Object.keys(n).forEach(k => { if (String(n[k]) === String(id)) delete n[k]; }); n[key] = id; return n; });
+  const changeForm = (f) => { const shape = SXI_FORMS[f]; setSlots(prev => { const n = {}; Object.keys(prev).forEach(k => { const [r, i] = k.split("-").map(Number); if (r < shape.length && i < shape[r]) n[k] = prev[k]; }); return n; }); setFormation(f); };
+  const rowLabel = (ri, n) => ri === 0 ? "Goalkeeper" : ri === n - 1 ? "Forward" : ri === 1 ? "Defender" : "Midfield";
+  const download = async () => { setDownloading(true); try { await downloadCardImage(cardRef.current, `deep433-starting-xi-${teamName.replace(/\W+/g, "-")}.png`); } catch { alert("Download failed"); } setDownloading(false); };
+  const posOrder = { Goalkeeper: 0, Defender: 1, Midfielder: 2, Attacker: 3 };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", gap: 8 }}>
+        {[["confirmed", "Confirmed line-up"], ["pick", "Pick my own"]].map(([k, l]) => (
+          <button key={k} onClick={() => { setSrc(k); setError(""); }} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, background: src === k ? "#facc15" : "#13131f", color: src === k ? "#1a1400" : "#e2e8f0" }}>{l}</button>
+        ))}
+      </div>
+
+      {src === "confirmed" && (
+        <>
+          {!fx ? <FixturePicker onSelect={loadLineup} /> : (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#13131f", borderRadius: 8, padding: "10px 14px" }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: "#f0f0f0" }}>{fx.home} vs {fx.away}</span>
+              <button onClick={() => { setFx(null); setLineup(null); setError(""); }} style={{ background: "none", border: "1px solid #2a2a3a", borderRadius: 6, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 14, padding: "4px 10px" }}>Change</button>
+            </div>
+          )}
+          {lineup && (
+            <div style={{ display: "flex", gap: 8 }}>
+              {[["home", fx?.home], ["away", fx?.away]].map(([k, n]) => (
+                <button key={k} onClick={() => setSide(k)} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, background: side === k ? "#4ade80" : "#13131f", color: side === k ? "#0a0f0a" : "#e2e8f0" }}>{n}</button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {src === "pick" && (
+        <>
+          <div style={{ position: "relative" }}>
+            <input placeholder="Search team e.g. Arsenal" value={query} onChange={e => search(e.target.value)} style={{ ...inp, borderColor: team ? "#4ade80" : "#2a2a3a" }} />
+            {sugg.length > 0 && !team && (
+              <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, zIndex: 10, marginTop: 4, maxHeight: 200, overflowY: "auto" }}>
+                {sugg.map(t => (
+                  <div key={t.id} onClick={() => chooseTeam(t)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", cursor: "pointer", borderBottom: "1px solid #1a1a2a" }}>
+                    {t.logo && <img src={t.logo} alt="" style={{ width: 24, height: 24, objectFit: "contain" }} />}
+                    <div><div style={{ fontSize: 15, fontWeight: 700, color: "#f0f0f0" }}>{t.name}</div><div style={{ fontSize: 13, color: "#e2e8f0" }}>{t.country}</div></div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {squad.length > 0 && (
+            <>
+              <div style={{ display: "flex", gap: 8 }}>
+                <select value={formation} onChange={e => changeForm(e.target.value)} style={{ ...sel, flex: 1 }}>{Object.keys(SXI_FORMS).map(k => <option key={k} value={k}>{k}</option>)}</select>
+                <button onClick={() => setSlots({})} style={{ ...sel, cursor: "pointer", fontWeight: 700 }}>Clear</button>
+              </div>
+              <input placeholder="Opponent (optional), e.g. Bournemouth" value={opp} onChange={e => setOpp(e.target.value)} style={inp} />
+              <div style={{ background: "#13131f", borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ fontSize: 12, color: "#94a3b8" }}>Pick each player, left to right on the pitch, goalkeeper first. Nothing is forced by position.</div>
+                {SXI_FORMS[formation].map((n, ri) => Array.from({ length: n }, (_, pi) => (
+                  <div key={`${ri}-${pi}`} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <div style={{ width: 92, fontSize: 12, color: "#94a3b8", fontWeight: 700 }}>{rowLabel(ri, SXI_FORMS[formation].length)} {ri === 0 ? "" : pi + 1}</div>
+                    <select value={slots[`${ri}-${pi}`] || ""} onChange={e => choose(`${ri}-${pi}`, e.target.value)} style={{ ...sel, flex: 1, fontSize: 13, padding: "6px 8px" }}>
+                      <option value="">Choose player</option>
+                      {[...squad].sort((a, b) => (posOrder[a.position] ?? 9) - (posOrder[b.position] ?? 9) || String(a.name).localeCompare(String(b.name))).map(x => (
+                        <option key={x.id} value={x.id}>{x.number ? `${x.number} · ` : ""}{x.name} · {String(x.position || "").slice(0, 3)}</option>
+                      ))}
+                    </select>
+                  </div>
+                )))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {loading && <div style={{ color: "#e2e8f0", fontSize: 14 }}>Loading...</div>}
+      {error && <div style={{ color: "#f87171", fontSize: 14 }}>{error}</div>}
+      {nRows > 0 && (
+        <>
+          <input placeholder="Extra line under the title (optional)" value={extra} onChange={e => setExtra(e.target.value)} style={inp} />
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={460}>
+            <div style={{ position: "relative", width: "100%", aspectRatio: "3 / 4", overflow: "hidden", background: `linear-gradient(90deg, ${cxiRgba(tc, 0.28)}, transparent 45%), repeating-linear-gradient(180deg, #0f4a27 0%, #0f4a27 7%, #135c2f 7%, #135c2f 14%)` }}>
+              <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "30%", background: `radial-gradient(ellipse at 0% 20%, ${cxiRgba(tc, 0.8)}, transparent 70%), linear-gradient(180deg, rgba(8,8,16,0.95), rgba(8,8,16,0.7) 60%, rgba(8,8,16,0))` }} />
+              <div style={{ position: "absolute", left: "4%", right: "4%", top: "28%", bottom: "8%", border: "2px solid rgba(255,255,255,0.4)", boxSizing: "border-box" }}>
+                <div style={{ position: "absolute", left: 0, right: 0, top: "50%", height: 0, borderTop: "2px solid rgba(255,255,255,0.4)" }} />
+                <div style={{ position: "absolute", left: "50%", top: "50%", width: "26%", aspectRatio: "1", marginLeft: "-13%", marginTop: "-13%", borderRadius: "50%", border: "2px solid rgba(255,255,255,0.4)", boxSizing: "border-box" }} />
+                <div style={{ position: "absolute", left: "24%", right: "24%", top: 0, height: "14%", border: "2px solid rgba(255,255,255,0.4)", borderTop: "none", boxSizing: "border-box" }} />
+                <div style={{ position: "absolute", left: "24%", right: "24%", bottom: 0, height: "14%", border: "2px solid rgba(255,255,255,0.4)", borderBottom: "none", boxSizing: "border-box" }} />
+              </div>
+              <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "54px 10px 0", textAlign: "center" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+                  {teamLogo && <img src={teamLogo} alt="" crossOrigin="anonymous" style={{ width: 42, height: 42, objectFit: "contain" }} />}
+                  <div style={{ fontFamily: CXI_FONT, fontSize: teamName.length > 14 ? 38 : 46, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1, textShadow: "0 2px 12px rgba(0,0,0,0.7)", whiteSpace: "nowrap" }}>{teamName}</div>
+                </div>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 24, fontWeight: 800, letterSpacing: 4, color: "#fbbf24", textTransform: "uppercase", marginTop: 4 }}>Starting XI{formTxt ? ` · ${formTxt}` : ""}</div>
+                {extraTxt && <div style={{ fontFamily: CXI_FONT, fontSize: 16, fontWeight: 700, letterSpacing: 2, color: "#e2e8f0", textTransform: "uppercase", marginTop: 1 }}>{extraTxt}</div>}
+              </div>
+              {rowsData.map((row, ri) => cxiRowXs(row.length).map((x, pi) => {
+                const p = row[pi];
+                const size = dense ? 46 : row.length < 5 ? 64 : 58;
+                const boxW = Math.min(104, Math.floor((460 * 0.92) / Math.max(row.length, 1)));
+                const box = { position: "absolute", left: `${x}%`, top: `${rowYs[ri]}%`, width: boxW, marginLeft: -boxW / 2, marginTop: -size / 2, textAlign: "center" };
+                if (!p) return <div key={`${ri}-${pi}`} style={box}><div style={{ width: size, height: size, borderRadius: "50%", border: "3px dashed rgba(255,255,255,0.5)", boxSizing: "border-box", margin: "0 auto", color: "rgba(255,255,255,0.7)", fontSize: 30, lineHeight: `${size - 6}px`, fontWeight: 700 }}>+</div></div>;
+                const surname = motmSurname(p.name);
+                const base = dense ? 16 : row.length < 5 ? 21 : 18;
+                const nameFs = Math.max(11, Math.min(base, (boxW + 6 - 12) / (Math.max(surname.length, 1) * 0.5)));
+                const photoStyle = { width: size, height: size, borderRadius: "50%", objectFit: "cover", border: `4px solid ${tc}`, boxSizing: "border-box", background: "#0a0f0a", boxShadow: "0 6px 14px rgba(0,0,0,0.6)", display: "block" };
+                return (
+                  <div key={`${ri}-${pi}`} style={box}>
+                    <div style={{ position: "relative", width: size, margin: "0 auto" }}>
+                      {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={photoStyle} /> : <div style={photoStyle} />}
+                      {p.number != null && p.number !== "" && <div style={{ position: "absolute", top: -8, right: -14, minWidth: 24, textAlign: "center", padding: "0 6px", borderRadius: 8, fontFamily: CXI_FONT, fontWeight: 900, fontSize: dense ? 15 : 19, lineHeight: 1.3, background: tc, color: cxiInk(tc), border: "2px solid #0a0a12", boxShadow: "0 3px 8px rgba(0,0,0,0.5)", boxSizing: "border-box" }}>{p.number}</div>}
+                    </div>
+                    <div style={{ display: "inline-block", maxWidth: boxW + 6, marginTop: 4, padding: "1px 6px 0", background: "#0a0a12", color: "#ffffff", fontFamily: CXI_FONT, fontWeight: 900, fontSize: nameFs, letterSpacing: 0.3, textTransform: "uppercase", lineHeight: 1.2, borderBottom: `3px solid ${tc}`, whiteSpace: "nowrap", boxSizing: "border-box" }}>{surname}</div>
+                  </div>
+                );
+              }))}
+              <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "14px 8px 9px", background: "linear-gradient(0deg, rgba(8,8,16,0.9), rgba(8,8,16,0.6) 70%, transparent)", textAlign: "center", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#cbd5e1" }}>Only on Deep433</div>
+            </div>
+          </GraphicCard>
+          {src === "pick" && filled < 11 && <div style={{ color: "#fbbf24", fontSize: 13 }}>{filled} of 11 chosen. Empty slots show a dashed circle, so fill them all before you download.</div>}
           <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>{downloading ? "Generating..." : "⬇ Download PNG"}</button>
         </>
       )}
@@ -15159,7 +15383,7 @@ const LAB_META = {
   teamnews: ["Team News", "list", "matches"], predictedlineup: ["Predicted XI", "list", "matches"], halftime: ["Halftime", "clock", "matches"],
   timing: ["Goal Timing", "clock", "matches"], fixtureresults: ["Fixtures", "calendar", "matches"], watchalong: ["Listen Along", "mic", "matches"],
   beyondscoresheet: ["Beyond Scoresheet", "target", "matches"], recap: ["Recap", "list", "matches"], bracket: ["Bracket", "trophy", "matches"],
-  h2h: ["Player H2H", "swords", "players"], combinedxi: ["Combined XI", "star", "matches"], leaguexi: ["League XI", "star", "players"], europexi: ["Europe XI", "star", "players"], worldxi: ["World XI", "star", "players"], formcard: ["Form Card", "chart", "matches"], player: ["Ratings", "star", "players"], playertrajectory: ["Trajectory", "chart", "players"],
+  h2h: ["Player H2H", "swords", "players"], combinedxi: ["Combined XI", "star", "matches"], startingxi: ["Starting XI", "list", "matches"], leaguexi: ["League XI", "star", "players"], europexi: ["Europe XI", "star", "players"], worldxi: ["World XI", "star", "players"], formcard: ["Form Card", "chart", "matches"], player: ["Ratings", "star", "players"], playertrajectory: ["Trajectory", "chart", "players"],
   glove: ["Golden Glove", "shield", "players"], gameweekrating: ["GW Rating", "star", "players"], valuation: ["Valuation", "target", "players"],
   transfer: ["Transfer Fit", "swap", "players"], transferalert: ["Transfer Alerts", "swap", "players"], euroassists: ["Europe Players", "target", "players"],
   teamofweek: ["Team of Week", "star", "players"], percentileradar: ["Percentile Radar", "target", "players"], positionradar: ["Position Radar", "target", "players"],
@@ -15276,6 +15500,7 @@ export default function DataGraphics({ history = [], supabase }) {
     { id: "statboard", label: "📊 Stat of the day" },
     { id: "playerboard", label: "🧑 Player stat of the day" },
     { id: "player",   label: "⭐ Player Ratings" },
+    { id: "startingxi", label: "📋 Starting XI (confirmed or pick)" },
     { id: "combinedxi", label: "🧩 Combined XI" },
     { id: "leaguexi", label: "⭐ League Starting XI" },
     { id: "europexi", label: "🇪🇺 Europe Best XI" },
@@ -15356,6 +15581,7 @@ export default function DataGraphics({ history = [], supabase }) {
       {activeSection === "statboard" && <StatBoardGraphic />}
       {activeSection === "playerboard" && <PlayerBoardGraphic />}
       {activeSection === "player"   && <PlayerRatingsGraphic />}
+      {activeSection === "startingxi" && <StartingXIGraphic />}
       {activeSection === "combinedxi" && <CombinedXIGraphic />}
       {activeSection === "leaguexi" && <BestXIGraphic key="league" mode="league" />}
       {activeSection === "europexi" && <BestXIGraphic key="europe" mode="europe" />}
