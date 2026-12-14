@@ -2256,6 +2256,7 @@ function SeasonCompareGraphic() {
   const [team, setTeam] = useState("");
   const [data, setData] = useState(null);
   const [nInput, setNInput] = useState("");
+  const [count, setCount] = useState(3); // teams shown per season, 1 to 5: 1 = just the chosen team, 2 to 5 = the top N with the chosen team highlighted
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
@@ -2281,18 +2282,38 @@ function SeasonCompareGraphic() {
   const panel = (rows, seasonLabel, tc) => {
     if (!rows) return null;
     const ranked = scRank(rows, statKey, def.asc);
-    const top = ranked.slice(0, 3);
+    const top = ranked.slice(0, count);
     const mine = ranked.find(r => r.name === team);
+    if (count === 1) {
+      const ord = (n) => n + (["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)]);
+      return (
+        <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "12px 16px 14px", position: "relative", overflow: "hidden" }}>
+          <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 6, background: tc }} />
+          <div style={{ fontFamily: CXI_FONT, fontSize: 20, fontWeight: 900, letterSpacing: 3, color: "#fbbf24", textTransform: "uppercase" }}>{seasonLabel} season</div>
+          {mine ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 4 }}>
+              {mine.logo ? <img src={mine.logo} alt="" crossOrigin="anonymous" style={{ width: 62, height: 62, objectFit: "contain" }} /> : <div style={{ width: 62 }} />}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 28, fontWeight: 900, color: "#ffffff", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{mine.name}</div>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 19, fontWeight: 700, letterSpacing: 1.5, color: "#94a3b8", textTransform: "uppercase" }}>{ord(mine.pos)} in {leagueLabel}</div>
+              </div>
+              <div style={{ fontFamily: CXI_FONT, fontSize: 68, fontWeight: 900, color: "#fbbf24", lineHeight: 1 }}>{fmt(mine[statKey])}</div>
+            </div>
+          ) : <div style={{ padding: "10px 0", fontFamily: CXI_FONT, fontSize: 19, fontWeight: 700, color: "#94a3b8" }}>{team} not in {leagueLabel} this season</div>}
+        </div>
+      );
+    }
     const extra = mine && !top.some(r => r.id === mine.id) ? mine : null;
     const Row = ({ r }) => {
       const me = r.name === team;
       return (
-        <div style={{ display: "grid", gridTemplateColumns: "30px 30px 1fr 34px 64px", alignItems: "center", gap: 8, height: 38, padding: "0 10px", borderRadius: 8, background: me ? cxiRgba(tc, 0.38) : "transparent", boxShadow: me ? `inset 4px 0 0 ${tc}` : "none" }}>
-          <div style={{ fontFamily: CXI_FONT, fontSize: 24, fontWeight: 900, color: me ? "#ffffff" : "#cbd5e1", textAlign: "center" }}>{r.pos}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "30px 30px 1fr 34px 64px", alignItems: "center", gap: 8, height: count <= 3 ? 38 : count === 4 ? 34 : 31, padding: "0 10px", borderRadius: 8, background: me ? cxiRgba(tc, 0.38) : "transparent", position: "relative", overflow: "hidden" }}>
+          {me && <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 5, background: tc }} />}
+          <div style={{ fontFamily: CXI_FONT, fontSize: count <= 3 ? 24 : 21, fontWeight: 900, color: me ? "#ffffff" : "#cbd5e1", textAlign: "center" }}>{r.pos}</div>
           {r.logo ? <img src={r.logo} alt="" crossOrigin="anonymous" style={{ width: 28, height: 28, objectFit: "contain" }} /> : <div />}
-          <div style={{ fontFamily: CXI_FONT, fontSize: 24, fontWeight: 800, color: "#ffffff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</div>
+          <div style={{ fontFamily: CXI_FONT, fontSize: count <= 3 ? 24 : 21, fontWeight: 800, color: "#ffffff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</div>
           <div style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 700, color: "#94a3b8", textAlign: "center" }}>{r.p}</div>
-          <div style={{ fontFamily: CXI_FONT, fontSize: 30, fontWeight: 900, color: "#fbbf24", textAlign: "right" }}>{fmt(r[statKey])}</div>
+          <div style={{ fontFamily: CXI_FONT, fontSize: count <= 3 ? 30 : 26, fontWeight: 900, color: "#fbbf24", textAlign: "right" }}>{fmt(r[statKey])}</div>
         </div>
       );
     };
@@ -2331,6 +2352,12 @@ function SeasonCompareGraphic() {
       {error && <div style={{ color: "#f87171", fontSize: 14 }}>{error}</div>}
       {data && (
         <>
+          <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ ...sel, display: "flex", alignItems: "center", color: "#94a3b8", fontWeight: 700 }}>Teams shown</div>
+            {[1, 2, 3, 4, 5].map(k => (
+              <button key={k} onClick={() => setCount(k)} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, fontSize: 17, background: count === k ? "#4ade80" : "#13131f", color: count === k ? "#0a0f0a" : "#e2e8f0" }}>{k}</button>
+            ))}
+          </div>
           <select value={team} onChange={e => setTeam(e.target.value)} style={sel}>{[...data.cur].sort((a, b) => a.name.localeCompare(b.name)).map(t => <option key={t.id} value={t.name}>{t.name}</option>)}</select>
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={460}>
             <div style={{ position: "relative", width: "100%", minHeight: 613, boxSizing: "border-box", padding: "54px 14px 12px", display: "flex", flexDirection: "column", gap: 10, background: `radial-gradient(ellipse at 50% 0%, ${cxiRgba(tc, 0.45)}, transparent 62%), #0a0f1c` }}>
@@ -2338,7 +2365,7 @@ function SeasonCompareGraphic() {
                 <div style={{ fontFamily: CXI_FONT, fontSize: title.length > 18 ? 34 : 42, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>{title}</div>
                 <div style={{ fontFamily: CXI_FONT, fontSize: 21, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>{team} · after {data.n} matches</div>
               </div>
-              {panel(data.prev, lab(season - 1), tc)}
+              {panel(data.cur, lab(season), tc)}
               <div style={{ textAlign: "center" }}>
                 {prevRow && curRow ? (
                   <span style={{ display: "inline-block", fontFamily: CXI_FONT, fontSize: 22, fontWeight: 900, letterSpacing: 1.5, textTransform: "uppercase", padding: "3px 18px", borderRadius: 20, background: better === null ? "#334155" : better ? "#16a34a" : "#dc2626", color: "#ffffff", boxShadow: "0 4px 14px rgba(0,0,0,0.4)" }}>
@@ -2346,7 +2373,7 @@ function SeasonCompareGraphic() {
                   </span>
                 ) : <span style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 700, color: "#94a3b8" }}>{data.prevMissing ? "Last season not available" : `${team} was not in ${leagueLabel} last season`}</span>}
               </div>
-              {panel(data.cur, lab(season), tc)}
+              {panel(data.prev, lab(season - 1), tc)}
               <div style={{ marginTop: "auto", textAlign: "center", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#94a3b8", paddingTop: 4 }}>Deep433 · only on Deep433</div>
             </div>
           </GraphicCard>
