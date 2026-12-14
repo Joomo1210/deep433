@@ -2228,6 +2228,135 @@ function StartingXIGraphic() {
   );
 }
 
+// ─── SEASON COMPARE (one stat, one team, this season v last season at the same point) ───
+// Data from /api/team-stats?mode=seasoncompare. Fixed pixel sizes designed for the 460px download width.
+const SC_STATS = {
+  cleansheets: { label: "Clean sheets", title: "Clean sheets", short: "CS" },
+  goalsfor: { label: "Goals scored", title: "Goals scored", short: "GF" },
+  goalsagainst: { label: "Goals conceded (fewest first)", title: "Fewest goals conceded", short: "GA", asc: true },
+  goaldiff: { label: "Goal difference", title: "Goal difference", short: "GD", signed: true },
+  points: { label: "Points", title: "Points", short: "PTS" },
+  wins: { label: "Wins", title: "Wins", short: "W" },
+  homepts: { label: "Home points", title: "Home points", short: "HP" },
+  awaypts: { label: "Away points", title: "Away points", short: "AP" },
+  fts: { label: "Failed to score (fewest first)", title: "Fewest failed to score", short: "FTS", asc: true },
+  btts: { label: "Both teams scored", title: "Both teams scored", short: "BTTS" },
+  over25: { label: "Over 2.5 goals", title: "Over 2.5 goals", short: "O2.5" },
+};
+const SC_LEAGUES = [["pl", "Premier League"], ["laliga", "La Liga"], ["seriea", "Serie A"], ["bundesliga", "Bundesliga"], ["ligue1", "Ligue 1"], ["championship", "Championship"], ["eredivisie", "Eredivisie"], ["primeiraliga", "Primeira Liga"], ["scotprem", "Scottish Premiership"]];
+function scRank(rows, key, asc) {
+  const v = (r) => r[key];
+  const sorted = [...rows].sort((a, b) => (asc ? v(a) - v(b) : v(b) - v(a)) || b.goaldiff - a.goaldiff || String(a.name).localeCompare(String(b.name)));
+  return sorted.map(r => ({ ...r, pos: 1 + rows.filter(o => (asc ? v(o) < v(r) : v(o) > v(r))).length }));
+}
+function SeasonCompareGraphic() {
+  const cardRef = useRef(null);
+  const [league, setLeague] = useState("pl");
+  const [statKey, setStatKey] = useState("cleansheets");
+  const [team, setTeam] = useState("");
+  const [data, setData] = useState(null);
+  const [nInput, setNInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const sel = { background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontFamily: "inherit", fontSize: 14, padding: "8px 10px" };
+  const def = SC_STATS[statKey];
+  const load = async () => {
+    setLoading(true); setError("");
+    try {
+      const d = await fetch(`/api/team-stats?mode=seasoncompare&leagueId=${league}${nInput ? `&n=${parseInt(nInput)}` : ""}`).then(r => r.json());
+      if (d.error || !d.cur?.length) throw new Error(d.error || "No data for this league yet.");
+      setData(d);
+      if (!team || !d.cur.some(t => t.name === team)) setTeam(d.cur.find(t => /arsenal/i.test(t.name))?.name || [...d.cur].sort((a, b) => a.name.localeCompare(b.name))[0].name);
+    } catch (e) { setError(e.message); setData(null); }
+    setLoading(false);
+  };
+  const leagueLabel = (SC_LEAGUES.find(x => x[0] === league) || [0, league])[1];
+  const season = data?.season;
+  const lab = (s) => `${s}/${String(s + 1).slice(2)}`;
+  const download = async () => { setDownloading(true); try { await downloadCardImage(cardRef.current, `deep433-${statKey}-${(team || "team").replace(/\W+/g, "-")}.png`); } catch { alert("Download failed"); } setDownloading(false); };
+  const fmt = (v) => def?.signed && v > 0 ? `+${v}` : String(v);
+
+  // Panel: top 3 for the stat, with the chosen team always shown (extra row if it is outside the top 3).
+  const panel = (rows, seasonLabel, tc) => {
+    if (!rows) return null;
+    const ranked = scRank(rows, statKey, def.asc);
+    const top = ranked.slice(0, 3);
+    const mine = ranked.find(r => r.name === team);
+    const extra = mine && !top.some(r => r.id === mine.id) ? mine : null;
+    const Row = ({ r }) => {
+      const me = r.name === team;
+      return (
+        <div style={{ display: "grid", gridTemplateColumns: "30px 30px 1fr 34px 64px", alignItems: "center", gap: 8, height: 38, padding: "0 10px", borderRadius: 8, background: me ? cxiRgba(tc, 0.38) : "transparent", boxShadow: me ? `inset 4px 0 0 ${tc}` : "none" }}>
+          <div style={{ fontFamily: CXI_FONT, fontSize: 24, fontWeight: 900, color: me ? "#ffffff" : "#cbd5e1", textAlign: "center" }}>{r.pos}</div>
+          {r.logo ? <img src={r.logo} alt="" crossOrigin="anonymous" style={{ width: 28, height: 28, objectFit: "contain" }} /> : <div />}
+          <div style={{ fontFamily: CXI_FONT, fontSize: 24, fontWeight: 800, color: "#ffffff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</div>
+          <div style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 700, color: "#94a3b8", textAlign: "center" }}>{r.p}</div>
+          <div style={{ fontFamily: CXI_FONT, fontSize: 30, fontWeight: 900, color: "#fbbf24", textAlign: "right" }}>{fmt(r[statKey])}</div>
+        </div>
+      );
+    };
+    return (
+      <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "10px 10px 8px" }}>
+        <div style={{ fontFamily: CXI_FONT, fontSize: 20, fontWeight: 900, letterSpacing: 3, color: "#fbbf24", textTransform: "uppercase", padding: "0 6px 4px" }}>{seasonLabel} season</div>
+        <div style={{ display: "grid", gridTemplateColumns: "30px 30px 1fr 34px 64px", gap: 8, padding: "0 10px 2px", fontFamily: CXI_FONT, fontSize: 13, fontWeight: 800, letterSpacing: 1.5, color: "#64748b", textTransform: "uppercase" }}>
+          <div style={{ textAlign: "center" }}>Pos</div><div /><div>Club</div><div style={{ textAlign: "center" }}>P</div><div style={{ textAlign: "right" }}>{def.short}</div>
+        </div>
+        {top.map(r => <Row key={r.id} r={r} />)}
+        {extra && <><div style={{ textAlign: "center", color: "#64748b", fontSize: 14, lineHeight: "8px", letterSpacing: 4 }}>· · ·</div><Row r={extra} /></>}
+        {!mine && <div style={{ padding: "6px 10px", fontFamily: CXI_FONT, fontSize: 17, fontWeight: 700, color: "#94a3b8" }}>{team} not in {leagueLabel} this season</div>}
+      </div>
+    );
+  };
+
+  let curRow = null, prevRow = null, delta = null, better = null;
+  if (data && team) {
+    curRow = data.cur.find(r => r.name === team);
+    prevRow = data.prev.find(r => r.name === team);
+    if (curRow && prevRow) { delta = curRow[statKey] - prevRow[statKey]; better = delta === 0 ? null : def.asc ? delta < 0 : delta > 0; }
+  }
+  const [tc] = cxiTeamColors(team || "", "");
+  const title = def.title;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <select value={league} onChange={e => { setLeague(e.target.value); setData(null); }} style={{ ...sel, flex: 1 }}>{SC_LEAGUES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+        <select value={statKey} onChange={e => setStatKey(e.target.value)} style={{ ...sel, flex: 1 }}>{Object.entries(SC_STATS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <input value={nInput} onChange={e => setNInput(e.target.value.replace(/\D/g, ""))} placeholder="Matches (blank = current)" style={{ ...sel, flex: 1, fontSize: 15 }} />
+        <button onClick={load} disabled={loading} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, background: "#facc15", color: "#1a1400" }}>{loading ? "Loading..." : data ? "Reload" : "Load"}</button>
+      </div>
+      {error && <div style={{ color: "#f87171", fontSize: 14 }}>{error}</div>}
+      {data && (
+        <>
+          <select value={team} onChange={e => setTeam(e.target.value)} style={sel}>{[...data.cur].sort((a, b) => a.name.localeCompare(b.name)).map(t => <option key={t.id} value={t.name}>{t.name}</option>)}</select>
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={460}>
+            <div style={{ position: "relative", width: "100%", minHeight: 613, boxSizing: "border-box", padding: "54px 14px 12px", display: "flex", flexDirection: "column", gap: 10, background: `radial-gradient(ellipse at 50% 0%, ${cxiRgba(tc, 0.45)}, transparent 62%), #0a0f1c` }}>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ fontFamily: CXI_FONT, fontSize: title.length > 18 ? 34 : 42, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>{title}</div>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 21, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>{team} · after {data.n} matches</div>
+              </div>
+              {panel(data.prev, lab(season - 1), tc)}
+              <div style={{ textAlign: "center" }}>
+                {prevRow && curRow ? (
+                  <span style={{ display: "inline-block", fontFamily: CXI_FONT, fontSize: 22, fontWeight: 900, letterSpacing: 1.5, textTransform: "uppercase", padding: "3px 18px", borderRadius: 20, background: better === null ? "#334155" : better ? "#16a34a" : "#dc2626", color: "#ffffff", boxShadow: "0 4px 14px rgba(0,0,0,0.4)" }}>
+                    {delta === 0 ? "Same as last season" : `${delta > 0 ? "▲ +" : "▼ "}${def.signed ? delta : delta} vs last season`}
+                  </span>
+                ) : <span style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 700, color: "#94a3b8" }}>{data.prevMissing ? "Last season not available" : `${team} was not in ${leagueLabel} last season`}</span>}
+              </div>
+              {panel(data.cur, lab(season), tc)}
+              <div style={{ marginTop: "auto", textAlign: "center", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#94a3b8", paddingTop: 4 }}>Deep433 · only on Deep433</div>
+            </div>
+          </GraphicCard>
+          <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>{downloading ? "Generating..." : "⬇ Download PNG"}</button>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─── FORM CARD ───────────────────────────────────────────────────────────────
 // Last five results, goals scored and conceded, plus optional match stats, for two teams side by side or for one team.
 const FORM_COL = { W: "#22c55e", D: "#94a3b8", L: "#ef4444" };
@@ -15391,7 +15520,7 @@ const LAB_META = {
   quickvs: ["The Battle", "swords", "players"],
   team: ["Team Stats", "shield", "teams"], teamcompare: ["Team Compare", "swords", "teams"], currentseasoncompare: ["Season Compare", "swords", "teams"],
   leaguetotals: ["League Totals", "chart", "teams"], bestofeurope: ["Best of Europe", "trophy", "teams"], teambattle: ["Team Battle", "swords", "teams"],
-  backfourbattle: ["Back Four", "shield", "teams"], triobattle: ["Trio Battle", "swords", "teams"], statboard: ["Stat of the day", "chart", "teams"], playerboard: ["Player stat of the day", "user", "players"],
+  backfourbattle: ["Back Four", "shield", "teams"], triobattle: ["Trio Battle", "swords", "teams"], statboard: ["Stat of the day", "chart", "teams"], seasoncompare: ["Season compare", "chart", "teams"], playerboard: ["Player stat of the day", "user", "players"],
   weeklypicks: ["Weekly Picks", "target", "predictions"], weeklyresults: ["Picks Results", "chart", "predictions"], lockedin: ["Locked In", "list", "predictions"],
   matchresults: ["Match Results", "chart", "predictions"], resultsroundup: ["Roundup", "sparkles", "predictions"], curatedmatches: ["Curated", "list", "predictions"],
   premiumcard: ["Premium card", "star", "predictions"], picksreport: ["Picks report", "list", "predictions"],
@@ -15498,6 +15627,7 @@ export default function DataGraphics({ history = [], supabase }) {
     { id: "picksreport", label: "✅ Picks report card" },
     { id: "premiumcard", label: "⭐ Premium match card" },
     { id: "statboard", label: "📊 Stat of the day" },
+    { id: "seasoncompare", label: "🆚 Season compare (one stat, one team)" },
     { id: "playerboard", label: "🧑 Player stat of the day" },
     { id: "player",   label: "⭐ Player Ratings" },
     { id: "startingxi", label: "📋 Starting XI (confirmed or pick)" },
@@ -15579,6 +15709,7 @@ export default function DataGraphics({ history = [], supabase }) {
       {activeSection === "picksreport" && <PicksReportGraphic />}
       {activeSection === "premiumcard" && <PremiumMatchGraphic />}
       {activeSection === "statboard" && <StatBoardGraphic />}
+      {activeSection === "seasoncompare" && <SeasonCompareGraphic />}
       {activeSection === "playerboard" && <PlayerBoardGraphic />}
       {activeSection === "player"   && <PlayerRatingsGraphic />}
       {activeSection === "startingxi" && <StartingXIGraphic />}
