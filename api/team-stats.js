@@ -797,6 +797,61 @@ export default async function handler(req, res) {
     }
   }
 
+  // ── Season compare: one team's numbers vs last season at the same point (for the "Season compare" card) ──
+  // Built from the fixture list alone (1 call per season, 2 in total), so any league with fixtures works.
+  // Each team's first N finished matches are counted, so "after 15 matches" means the same thing in both seasons.
+  if (mode === "seasoncompare") {
+    const lg = LEAGUE_MAP[leagueId];
+    if (!lg) return res.status(400).json({ error: "Unknown leagueId" });
+    try {
+      const H = { "x-apisports-key": apiKey };
+      const getSeason = async (season) => {
+        const d = await fetchWithRetry(`https://v3.football.api-sports.io/fixtures?league=${lg.id}&season=${season}`, H, d => Array.isArray(d?.response));
+        return d?.response || null;
+      };
+      const [curFx, prevFx] = await Promise.all([getSeason(lg.season), getSeason(lg.season - 1)]);
+      if (!curFx) return res.status(200).json({ error: "API did not respond" });
+      const DONE = ["FT", "AET", "PEN"];
+      const build = (fx) => {
+        const teams = {};
+        (fx || []).filter(f => DONE.includes(f.fixture?.status?.short) && f.goals?.home != null && f.goals?.away != null)
+          .sort((a, b) => new Date(a.fixture.date) - new Date(b.fixture.date))
+          .forEach(f => {
+            [["home", "away"], ["away", "home"]].forEach(([me, op]) => {
+              const t = f.teams[me];
+              if (!t?.id) return;
+              const e = teams[t.id] || (teams[t.id] = { id: t.id, name: t.name, logo: t.logo, m: [] });
+              e.m.push({ home: me === "home", gf: f.goals[me], ga: f.goals[op] });
+            });
+          });
+        return teams;
+      };
+      const cur = build(curFx), prev = build(prevFx);
+      const maxPlayed = Math.max(0, ...Object.values(cur).map(t => t.m.length));
+      const n = Math.max(1, Math.min(parseInt(req.query.n) || maxPlayed || 1, 60));
+      const stats = (list) => {
+        const s = { p: list.length, points: 0, wins: 0, draws: 0, losses: 0, goalsfor: 0, goalsagainst: 0, cleansheets: 0, fts: 0, btts: 0, over25: 0, homepts: 0, awaypts: 0 };
+        list.forEach(x => {
+          const pts = x.gf > x.ga ? 3 : x.gf === x.ga ? 1 : 0;
+          s.points += pts; if (x.home) s.homepts += pts; else s.awaypts += pts;
+          if (pts === 3) s.wins++; else if (pts === 1) s.draws++; else s.losses++;
+          s.goalsfor += x.gf; s.goalsagainst += x.ga;
+          if (x.ga === 0) s.cleansheets++;
+          if (x.gf === 0) s.fts++;
+          if (x.gf > 0 && x.ga > 0) s.btts++;
+          if (x.gf + x.ga > 2.5) s.over25++;
+        });
+        s.goaldiff = s.goalsfor - s.goalsagainst;
+        return s;
+      };
+      const rows = (src) => Object.values(src).map(t => ({ id: t.id, name: t.name, logo: t.logo, ...stats(t.m.slice(0, n)) }));
+      res.setHeader("Cache-Control", "s-maxage=1800, stale-while-revalidate=600");
+      return res.status(200).json({ n, season: lg.season, cur: rows(cur), prev: prevFx ? rows(prev) : [], prevMissing: !prevFx });
+    } catch (err) {
+      return res.status(200).json({ error: err.message });
+    }
+  }
+
   if (mode === "teamform") {
     if (!teamId) return res.status(400).json({ error: "teamId required" });
     const hdr = { "x-apisports-key": apiKey };
