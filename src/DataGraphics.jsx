@@ -6576,52 +6576,61 @@ function PlayerBoardCard({ cardRef, league, statKey, rows, season, calendar, min
   );
 }
 
-// One player, every key stat with his rank in the league. 1080 x 1080.
+// One player, every key stat with his rank in the league. 1080 x 1080. Crest-led, bold, stats can be hidden.
 const PS_PROFILE = ["goals", "assists", "shots", "kp", "dribbles", "tackles", "duels", "fouls", "yellow", "rating"];
 const PS_PROFILE_GK = ["saves", "conceded", "rating", "minutes", "passes", "yellow"];
-function PlayerProfileCard({ cardRef, league, season, calendar, player, players, minMins }) {
+const psProfileKeys = (player, hide) => (player.pos === "Goalkeeper" ? PS_PROFILE_GK : PS_PROFILE).filter(k => !(hide || []).includes(k));
+function PlayerProfileCard({ cardRef, league, season, calendar, player, players, minMins, hide }) {
   const G = "#22c55e";
-  const keys = player.pos === "Goalkeeper" ? PS_PROFILE_GK : PS_PROFILE;
+  const [tc] = cxiTeamColors(player.tm || "", "");
+  const keys = psProfileKeys(player, hide);
   const tiles = keys.map(k => {
     const def = PS_STATS[k];
     const v = def.val(player);
     const rk = playerRank(players, k, player, minMins);
-    return { k, title: def.title.split(" ").map(w => w.charAt(0) + w.slice(1).toLowerCase()).join(" "), shown: def.show(v), unit: def.unit, rk, hot: rk.rank <= 3 && v > 0 };
+    return { k, title: def.title.split(" ").map(w => w.charAt(0) + w.slice(1).toLowerCase()).join(" "), shown: def.show(v), rk, first: rk.rank === 1 && v > 0, hot: rk.rank <= 3 && v > 0 };
   });
+  const rows = Math.max(1, Math.ceil(tiles.length / 3));
+  const gap = 14, areaH = 548;
+  const tileH = Math.min(200, Math.floor((areaH - (rows - 1) * gap) / rows));
+  const tileW = Math.floor((968 - 2 * gap) / 3);
+  const numFs = Math.round(tileH * 0.52), lblFs = Math.max(18, Math.round(tileH * 0.135)), rkFs = Math.max(18, Math.round(tileH * 0.135));
+  const nm = player.n || "";
+  const nameFs = nm.length > 18 ? 54 : nm.length > 14 ? 64 : nm.length > 10 ? 76 : 92;
   return (
     <div ref={cardRef} style={{ width: 1080, height: 1080, boxSizing: "border-box", position: "relative", overflow: "hidden", background: "#0b1220", color: "#fff", fontFamily: "'Inter','Helvetica Neue',Arial,sans-serif" }}>
-      <div style={{ position: "absolute", top: -240, left: 140, width: 800, height: 800, borderRadius: "50%", background: "radial-gradient(circle, rgba(34,197,94,0.20), rgba(34,197,94,0) 65%)" }} />
-      <div style={{ position: "relative", display: "flex", justifyContent: "space-between", alignItems: "center", padding: "28px 56px 0" }}>
+      <div style={{ position: "absolute", top: -200, left: -120, width: 1100, height: 900, borderRadius: "50%", background: `radial-gradient(circle, ${cxiRgba(tc, 0.5)}, ${cxiRgba(tc, 0)} 68%)` }} />
+      {player.lg && <img src={player.lg} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -150, top: 40, width: 640, height: 640, objectFit: "contain", opacity: 0.1 }} />}
+      <div style={{ position: "relative", display: "flex", justifyContent: "space-between", alignItems: "center", padding: "26px 56px 0" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <img src="/deep433.jpg" alt="" crossOrigin="anonymous" style={{ width: 54, height: 54, borderRadius: "50%", objectFit: "cover" }} />
           <div style={{ fontWeight: 900, fontSize: 32, letterSpacing: 2 }}>DEEP<span style={{ color: G }}>433</span></div>
         </div>
         <div style={{ fontSize: 40, color: "#ffffff", fontWeight: 900, letterSpacing: 4, textTransform: "uppercase" }}>{league}</div>
       </div>
-      <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 28, margin: "26px 56px 0", background: "#121b2e", border: "1.5px solid #1f2d47", borderRadius: 22, padding: "20px 28px" }}>
-        <div style={{ width: 150, height: 150, borderRadius: "50%", overflow: "hidden", background: "#1f2d47", border: `3px solid ${G}`, boxSizing: "border-box", flexShrink: 0 }}>
+      <div style={{ position: "relative", height: 330, margin: "14px 56px 0" }}>
+        <div style={{ position: "absolute", left: -20, top: -10, width: 360, height: 360, borderRadius: "50%", background: `radial-gradient(circle, ${cxiRgba("#ffffff", 0.16)}, ${cxiRgba("#ffffff", 0)} 68%)` }} />
+        {player.lg && <img src={player.lg} alt="" crossOrigin="anonymous" style={{ position: "absolute", left: 0, top: 6, width: 310, height: 310, objectFit: "contain" }} />}
+        <div style={{ position: "absolute", left: 200, top: 168, width: 168, height: 168, borderRadius: "50%", overflow: "hidden", background: "#1f2d47", border: "6px solid #ffffff", boxSizing: "border-box" }}>
           {player.ph && <img src={player.ph} alt="" crossOrigin="anonymous" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
         </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 50, fontWeight: 900, lineHeight: 1.05, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{player.n}</div>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
-            {player.lg && <img src={player.lg} alt="" crossOrigin="anonymous" style={{ width: 38, height: 38, objectFit: "contain" }} />}
-            <div style={{ fontSize: 26, fontWeight: 700, color: "#cbd5e1" }}>{player.tm}</div>
-          </div>
-          <div style={{ fontSize: 21, color: G, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", marginTop: 10 }}>{player.pos}{player.ag > 0 ? ` · Age ${player.ag}` : ""} · {player.ap} apps · {player.mn} mins</div>
+        <div style={{ position: "absolute", left: 400, right: 0, top: 18 }}>
+          <div style={{ fontSize: nameFs, fontWeight: 900, lineHeight: 1, letterSpacing: -1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm}</div>
+          <div style={{ fontSize: 38, fontWeight: 800, color: "#ffffff", marginTop: 14, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{player.tm}</div>
+          <div style={{ display: "inline-block", marginTop: 18, background: G, color: "#04120a", fontSize: 24, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", padding: "8px 18px", borderRadius: 10 }}>{player.pos}</div>
+          <div style={{ fontSize: 26, fontWeight: 800, color: "#e2e8f0", marginTop: 16 }}>{player.ap} apps · {player.mn} mins · {seasonText(season, calendar)}</div>
         </div>
       </div>
-      <div style={{ position: "relative", textAlign: "center", fontSize: 21, color: "#9fb0c8", letterSpacing: 4, textTransform: "uppercase", fontWeight: 700, marginTop: 20 }}>Player profile · {seasonText(season, calendar)}</div>
-      <div style={{ position: "relative", margin: "16px 56px 0", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14 }}>
+      <div style={{ position: "relative", margin: "18px 56px 0", display: "flex", flexWrap: "wrap", justifyContent: "center", gap }}>
         {tiles.map(t => (
-          <div key={t.k} style={{ background: t.hot ? "rgba(34,197,94,0.14)" : "#121b2e", border: `1.5px solid ${t.hot ? G : "#1f2d47"}`, borderRadius: 18, padding: "16px 18px", boxSizing: "border-box", textAlign: "center" }}>
-            <div style={{ fontSize: 19, color: "#9fb0c8", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.title}</div>
-            <div style={{ fontSize: 58, fontWeight: 900, lineHeight: 1.1, marginTop: 4, color: t.hot ? G : "#fff" }}>{t.shown}</div>
-            <div style={{ fontSize: 19, color: t.hot ? G : "#cbd5e1", fontWeight: 800, marginTop: 2 }}>{ordinal(t.rk.rank)} of {t.rk.of}</div>
+          <div key={t.k} style={{ width: tileW, height: tileH, background: t.first ? G : t.hot ? "rgba(34,197,94,0.22)" : "rgba(18,27,46,0.92)", border: `2.5px solid ${t.hot ? G : "#2a3a5a"}`, borderRadius: 20, boxSizing: "border-box", textAlign: "center", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", overflow: "hidden" }}>
+            <div style={{ fontSize: t.title.length > 15 ? Math.round(lblFs * 0.8) : lblFs, color: t.first ? "#04120a" : "#cbd5e1", fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", whiteSpace: "nowrap", maxWidth: "94%", overflow: "hidden", textOverflow: "ellipsis" }}>{t.title}</div>
+            <div style={{ fontSize: numFs, fontWeight: 900, lineHeight: 1.05, color: t.first ? "#04120a" : t.hot ? G : "#fff" }}>{t.shown}</div>
+            <div style={{ fontSize: rkFs, color: t.first ? "#04120a" : t.hot ? G : "#e2e8f0", fontWeight: 900, textTransform: "uppercase", letterSpacing: 1 }}>{ordinal(t.rk.rank)} of {t.rk.of}</div>
           </div>
         ))}
       </div>
-      <div style={{ position: "absolute", left: 56, right: 56, bottom: 18, textAlign: "center", fontSize: 19, color: "#9fb0c8" }}>Ranked among players with {minMins}+ minutes · only on <b style={{ color: G }}>Deep433</b></div>
+      <div style={{ position: "absolute", left: 56, right: 56, bottom: 16, textAlign: "center", fontSize: 19, color: "#9fb0c8" }}>Ranked among players with {minMins}+ minutes · only on <b style={{ color: G }}>Deep433</b></div>
     </div>
   );
 }
@@ -6804,6 +6813,7 @@ function PlayerBoardGraphic() {
   const [prevErr, setPrevErr] = useState("");
   const [sStat, setSStat] = useState("dribbles");
   const [pick2, setPick2] = useState("");
+  const [profHide, setProfHide] = useState([]);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
@@ -6898,7 +6908,7 @@ function PlayerBoardGraphic() {
     : "";
   const profileNote = player && data
     ? (() => {
-        const keys = player.pos === "Goalkeeper" ? PS_PROFILE_GK : PS_PROFILE;
+        const keys = psProfileKeys(player, profHide);
         const best = keys.map(k => ({ k, v: PS_STATS[k].val(player), rk: playerRank(players, k, player, minMins) })).filter(x => x.v > 0).sort((a, b) => a.rk.rank - b.rk.rank).slice(0, 3);
         const parts = best.map(x => `${ordinal(x.rk.rank)} for ${PS_STATS[x.k].name} (${PS_STATS[x.k].show(x.v)})`).join(", ");
         return `📊 ${player.n} (${player.tm}) in ${inLeague(data.league)}\n\n${player.ap} appearances, ${player.mn} minutes. ${parts}.\n\nWhere does he rank for you? 👇`;
@@ -6977,6 +6987,15 @@ function PlayerBoardGraphic() {
           )}
         </div>
       )}
+      {mode === "profile" && player && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          <span style={{ fontSize: 11, color: "#94a3b8" }}>Stats on card (tap to remove):</span>
+          {(player.pos === "Goalkeeper" ? PS_PROFILE_GK : PS_PROFILE).map(k => {
+            const off = profHide.includes(k);
+            return <button key={k} onClick={() => setProfHide(off ? profHide.filter(x => x !== k) : [...profHide, k])} style={{ ...inp, padding: "5px 9px", fontSize: 11, cursor: "pointer", fontWeight: 700, opacity: off ? 0.45 : 1, textDecoration: off ? "line-through" : "none", borderColor: off ? "#2a2a3a" : "#22c55e", color: off ? "#94a3b8" : "#22c55e" }}>{PS_STATS[k].title.split(" ").map(w => w.charAt(0) + w.slice(1).toLowerCase()).join(" ")}</button>;
+          })}
+        </div>
+      )}
       {mode === "board" && (def.needsMin || def.gk) && <div style={{ fontSize: 11, color: "#fbbf24" }}>This stat only counts players with {minMins}+ minutes, so part-timers don't top it.</div>}
       {mode === "seasons" && !prevData && !prevLoading && <div style={{ fontSize: 11, color: "#fbbf24" }}>Pick a player, then press "Load last season" (about 25 to 30 API requests once, then kept for 24 hours). Players who changed league won't have last season's numbers here.</div>}
       {mode === "seasons" && prevLoading && <div style={{ fontSize: 12, color: "#fbbf24" }}>Loading last season… can take 10 to 20 seconds.</div>}
@@ -6996,7 +7015,7 @@ function PlayerBoardGraphic() {
                 : mode === "compare"
                 ? <PlayerCompareCard league={data.league} season={data.season} calendar={data.calendar} a={player} b={player2} />
                 : mode === "profile"
-                ? <PlayerProfileCard league={data.league} season={data.season} calendar={data.calendar} player={player} players={players} minMins={minMins} />
+                ? <PlayerProfileCard league={data.league} season={data.season} calendar={data.calendar} player={player} players={players} minMins={minMins} hide={profHide} />
                 : <PlayerBoardCard league={data.league} statKey={statKey} rows={rows} season={data.season} calendar={data.calendar} minMins={minMins} pos={pos} />}
             </div>
           </div>
@@ -7006,7 +7025,7 @@ function PlayerBoardGraphic() {
               : mode === "compare"
               ? <PlayerCompareCard cardRef={cardRef} league={data.league} season={data.season} calendar={data.calendar} a={player} b={player2} />
               : mode === "profile"
-              ? <PlayerProfileCard cardRef={cardRef} league={data.league} season={data.season} calendar={data.calendar} player={player} players={players} minMins={minMins} />
+              ? <PlayerProfileCard cardRef={cardRef} league={data.league} season={data.season} calendar={data.calendar} player={player} players={players} minMins={minMins} hide={profHide} />
               : <PlayerBoardCard cardRef={cardRef} league={data.league} statKey={statKey} rows={rows} season={data.season} calendar={data.calendar} minMins={minMins} pos={pos} />}
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
