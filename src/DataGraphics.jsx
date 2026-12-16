@@ -9885,6 +9885,82 @@ function MatchH2HGraphic() {
   );
 }
 
+// Transfer Fit comparison card body: crest-led, head-to-head bars. Fixed px for the 460 wide card.
+function TransferFitBody({ target, incumbent, tLogo, iLogo, season, isWorldCup, tag }) {
+  const P = "#b66dff", Gn = "#4ade80", GOLD = "#fbbf24";
+  const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
+  const rows = [
+    ["Goals", target.goals, incumbent.goals, true],
+    ["Assists", target.assists, incumbent.assists, true],
+    ["Key passes", target.keyPasses, incumbent.keyPasses, true],
+    ["Shots", target.shots, incumbent.shots, true],
+    ["Take-ons", target.dribbles, incumbent.dribbles, true],
+    ["Tackles", target.tackles, incumbent.tackles, true],
+    ["Cards", target.yellowCards, incumbent.yellowCards, false],
+  ];
+  let wa = 0, wb = 0;
+  rows.forEach(([, a, b, hi]) => { const x = num(a), y = num(b); if (x === y) return; ((hi ? x > y : x < y) ? wa++ : wb++); });
+  const lead = wa === wb ? "ALL SQUARE" : `${(wa > wb ? target : incumbent).name} LEADS ${Math.max(wa, wb)} OF ${rows.length}`.toUpperCase();
+  const leadCol = wa === wb ? GOLD : wa > wb ? P : Gn;
+  const sub = `${tag ? tag.toUpperCase() + " · " : ""}${isWorldCup ? "2026 WORLD CUP" : `${season}/${String((season + 1) % 100).padStart(2, "0")}`}`;
+  const side = (p, logo, col, apps) => {
+    const nm = p.name || "";
+    return (
+      <div style={{ textAlign: "center", minWidth: 0 }}>
+        <div style={{ position: "relative", width: 96, height: 96, margin: "0 auto" }}>
+          <div style={{ position: "absolute", left: -18, top: -18, width: 132, height: 132, borderRadius: "50%", background: `radial-gradient(circle, ${cxiRgba(col, 0.35)}, ${cxiRgba(col, 0)} 68%)` }} />
+          <div style={{ position: "absolute", left: 0, top: 0, width: 96, height: 96, borderRadius: "50%", overflow: "hidden", background: "#1f2d47", border: `5px solid ${col}`, boxSizing: "border-box" }}>
+            {p.photo && <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+          </div>
+          {logo && <div style={{ position: "absolute", right: -14, bottom: -4, width: 46, height: 46, borderRadius: "50%", background: "#0b1220", border: "3px solid #ffffff", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <img src={logo} alt="" crossOrigin="anonymous" style={{ width: 28, height: 28, objectFit: "contain" }} />
+          </div>}
+        </div>
+        <div style={{ fontFamily: CXI_FONT, fontSize: nm.length > 13 ? 28 : 32, fontWeight: 900, color: col, lineHeight: 1, marginTop: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm}</div>
+        <div style={{ fontFamily: CXI_FONT, fontSize: 19, fontWeight: 700, color: "#e2e8f0", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.team}{p.age ? ` · ${p.age}y` : ""}</div>
+        <div style={{ fontFamily: CXI_FONT, fontSize: 16, fontWeight: 700, color: "#94a3b8", letterSpacing: 1.5, textTransform: "uppercase" }}>{apps ?? 0} apps</div>
+      </div>
+    );
+  };
+  return (
+    <div style={{ padding: "46px 18px 14px", fontFamily: CXI_FONT }}>
+      <div style={{ textAlign: "center" }}>
+        <div style={{ fontSize: 54, fontWeight: 900, color: "#ffffff", lineHeight: 1, letterSpacing: 2, textTransform: "uppercase" }}>Transfer Fit</div>
+        <div style={{ fontSize: 22, fontWeight: 800, color: GOLD, letterSpacing: 4, marginTop: 6, textTransform: "uppercase" }}>{sub}</div>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 54px 1fr", alignItems: "start", marginTop: 16 }}>
+        {side(target, tLogo, P, target.appearances)}
+        <div style={{ marginTop: 24, width: 54, height: 54, borderRadius: "50%", background: GOLD, color: "#0b1220", fontSize: 28, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center" }}>VS</div>
+        {side(incumbent, iLogo, Gn, incumbent.appearances)}
+      </div>
+      <div style={{ margin: "12px auto 6px", textAlign: "center" }}>
+        <span style={{ display: "inline-block", background: leadCol, color: "#0b1220", fontSize: 21, fontWeight: 900, letterSpacing: 2, padding: "4px 18px", borderRadius: 999 }}>{lead}</span>
+      </div>
+      <div>
+        {rows.map(([label, a, b, hi]) => {
+          const x = num(a), y = num(b), tie = x === y;
+          const aw = !tie && (hi ? x > y : x < y), bw = !tie && !aw;
+          const tot = x + y, pa = tot ? Math.max(8, Math.min(92, (x / tot) * 100)) : 50;
+          return (
+            <div key={label} style={{ display: "grid", gridTemplateColumns: "70px 1fr 70px", alignItems: "center", height: 42 }}>
+              <div style={{ fontSize: aw ? 38 : 30, fontWeight: 900, lineHeight: 1, color: aw ? P : tie ? "#ffffff" : "#7c8aa5" }}>{a ?? "—"}</div>
+              <div>
+                <div style={{ fontSize: 17, fontWeight: 800, color: "#cbd5e1", letterSpacing: 2, textTransform: "uppercase", textAlign: "center", lineHeight: 1, marginBottom: 5 }}>{label}</div>
+                <div style={{ display: "flex", gap: 4, height: 7 }}>
+                  <div style={{ width: `${pa}%`, borderRadius: 3, background: aw || tie ? P : cxiRgba(P, 0.35) }} />
+                  <div style={{ flex: 1, borderRadius: 3, background: bw || tie ? Gn : cxiRgba(Gn, 0.35) }} />
+                </div>
+              </div>
+              <div style={{ fontSize: bw ? 38 : 30, fontWeight: 900, lineHeight: 1, color: bw ? Gn : tie ? "#ffffff" : "#7c8aa5", textAlign: "right" }}>{b ?? "—"}</div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ textAlign: "center", fontSize: 17, fontWeight: 700, color: "#94a3b8", letterSpacing: 3, marginTop: 6, textTransform: "uppercase" }}>Deep433 · only on Deep433</div>
+    </div>
+  );
+}
+
 // ─── TRANSFER FIT GRAPHIC ────────────────────────────────────────────────────
   function PlayerSearchSlot({ label, search, setSearch, suggestions, setSuggestions, player, searching, slot, color, onSelect, onClear, onSearch }) {
   return (
@@ -9984,6 +10060,7 @@ function TransferFitGraphic() {
   const [searchTargetTeam, setSearchTargetTeam] = useState("");
   const [suggestTargetTeam, setSuggestTargetTeam] = useState([]);
   const [targetTeam, setTargetTeam] = useState(null);
+  const [fitTag, setFitTag] = useState("January window");
   const [searchingTargetTeam, setSearchingTargetTeam] = useState(false);
   const [targetSquad, setTargetSquad] = useState([]);
   const [targetPlayerId, setTargetPlayerId] = useState("");
@@ -10117,25 +10194,14 @@ function TransferFitGraphic() {
       </div>
 
       {(target || incumbent) && (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <div>
-            <div style={{ fontSize: 10, color: "#a855f7", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>Price Tag (optional)</div>
-            <input
-              placeholder="e.g. £30m"
-              value={targetPrice}
-              onChange={e => setTargetPrice(e.target.value)}
-              style={{ width: "100%", background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontSize: 13, padding: "9px 12px", outline: "none", fontFamily: "inherit" }}
-            />
-          </div>
-          <div>
-            <div style={{ fontSize: 10, color: "#4ade80", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>Price Tag (optional)</div>
-            <input
-              placeholder="e.g. £8m"
-              value={incumbentPrice}
-              onChange={e => setIncumbentPrice(e.target.value)}
-              style={{ width: "100%", background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontSize: 13, padding: "9px 12px", outline: "none", fontFamily: "inherit" }}
-            />
-          </div>
+        <div>
+          <div style={{ fontSize: 10, color: "#fbbf24", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>Card subtitle (season is added automatically)</div>
+          <input
+            placeholder="e.g. January window"
+            value={fitTag}
+            onChange={e => setFitTag(e.target.value)}
+            style={{ width: "100%", background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontSize: 13, padding: "9px 12px", outline: "none", fontFamily: "inherit" }}
+          />
         </div>
       )}
 
@@ -10144,54 +10210,7 @@ function TransferFitGraphic() {
       {target && incumbent && (
         <>
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
-            <div style={{ padding: "44px 18px 18px" }}>
-              <div style={{ textAlign: "center", marginBottom: 14 }}>
-                <div style={{ fontSize: 24, fontWeight: 900, color: "#f0f0f0", letterSpacing: -0.5, marginBottom: 4 }}>The Comparison</div>
-                <span style={{ fontSize: 14, color: "#818cf8", fontWeight: 700, textTransform: "uppercase", letterSpacing: 1.5 }}>🔄 Transfer Fit · {isWorldCup ? "2026 World Cup" : `${season}/${season + 1}`}</span>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", marginBottom: 16 }}>
-                <div style={{ textAlign: "center" }}>
-                  {target.photo && <img src={target.photo} alt="" crossOrigin="anonymous" style={{ width: 56, height: 56, borderRadius: "50%", objectFit: "cover", border: "2px solid #a855f7", margin: "0 auto 8px" }} />}
-                  <div style={{ fontSize: 17, fontWeight: 900, color: "#a855f7" }}>{target.name}</div>
-                  <div style={{ fontSize: 13, color: "#e2e8f0", marginTop: 2 }}>{target.team}{target.age ? ` · ${target.age}y` : ""}</div>
-                  {targetPrice && <div style={{ fontSize: 13, color: "#a855f7", fontWeight: 700, marginTop: 3 }}>{targetPrice}</div>}
-                </div>
-                <div style={{ textAlign: "center", padding: "0 8px" }}>
-                  <div style={{ fontSize: 16, fontWeight: 900, color: "#333" }}>VS</div>
-                </div>
-                <div style={{ textAlign: "center" }}>
-                  {incumbent.photo && <img src={incumbent.photo} alt="" crossOrigin="anonymous" style={{ width: 56, height: 56, borderRadius: "50%", objectFit: "cover", border: "2px solid #4ade80", margin: "0 auto 8px" }} />}
-                  <div style={{ fontSize: 17, fontWeight: 900, color: "#4ade80" }}>{incumbent.name}</div>
-                  <div style={{ fontSize: 13, color: "#e2e8f0", marginTop: 2 }}>{incumbent.team}{incumbent.age ? ` · ${incumbent.age}y` : ""}</div>
-                  {incumbentPrice && <div style={{ fontSize: 13, color: "#4ade80", fontWeight: 700, marginTop: 3 }}>{incumbentPrice}</div>}
-                </div>
-              </div>
-
-              <div style={{ height: 1, background: "#1a1a2a", marginBottom: 10 }} />
-
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 10 }}>
-                <BentoBox title="Output" icon="⚽" color="#a855f7">
-                  <FitRow label="Goals" val1={target.goals} val2={incumbent.goals} />
-                  <FitRow label="Assists" val1={target.assists} val2={incumbent.assists} />
-                  <FitRow label="Apps" val1={target.appearances} val2={incumbent.appearances} />
-                </BentoBox>
-
-                <BentoBox title="Progression" icon="🎨" color="#60a5fa">
-                  <FitRow label="Key Passes" val1={target.keyPasses} val2={incumbent.keyPasses} />
-                  <FitRow label="Dribbles" val1={target.dribbles} val2={incumbent.dribbles} />
-                  <FitRow label="Shots" val1={target.shots} val2={incumbent.shots} />
-                </BentoBox>
-              </div>
-
-              <BentoBox title="Defensive Work" icon="🛡️">
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-                  <FitRow label="Tackles" val1={target.tackles} val2={incumbent.tackles} />
-                  <FitRow label="Cards" val1={target.yellowCards} val2={incumbent.yellowCards} higherIsBetter={false} />
-                </div>
-              </BentoBox>
-            </div>
+            <TransferFitBody target={target} incumbent={incumbent} tLogo={targetTeam?.logo} iLogo={incumbentTeam?.logo} season={season} isWorldCup={isWorldCup} tag={fitTag} />
           </GraphicCard>
           <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#a855f7,#818cf8)", border: "none", borderRadius: 8, color: "#fff", cursor: "pointer", fontFamily: "inherit", fontSize: 19, fontWeight: 800, padding: "12px", width: "100%" }}>
             {downloading ? "Generating..." : "⬇ Download PNG"}
@@ -10236,7 +10255,7 @@ function TransferFitGraphic() {
                 </BentoBox>
                 <BentoBox title="Progression" icon="🎨" color="#60a5fa">
                   <SoloStatRow label="Key Passes" val={target.keyPasses} />
-                  <SoloStatRow label="Dribbles" val={target.dribbles} />
+                  <SoloStatRow label="Take-ons" val={target.dribbles} />
                   <SoloStatRow label="Shots" val={target.shots} />
                 </BentoBox>
               </div>
