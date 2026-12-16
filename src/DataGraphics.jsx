@@ -9886,9 +9886,12 @@ function MatchH2HGraphic() {
 }
 
 // Transfer Fit comparison card body: crest-led, head-to-head bars. Fixed px for the 460 wide card.
-function TransferFitBody({ target, incumbent, tLogo, iLogo, season, isWorldCup, tag }) {
+function TransferFitBody({ target, incumbent, tLogo, iLogo, season, isWorldCup, tag, per90 }) {
   const P = "#b66dff", Gn = "#4ade80", GOLD = "#fbbf24";
   const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
+  const mA = num(target.minutes), mB = num(incumbent.minutes);
+  const val = (v, m) => (per90 ? (m > 0 ? (num(v) / m) * 90 : 0) : num(v));
+  const show = (v, m) => (per90 ? (m > 0 ? (num(v) / m * 90).toFixed(2) : "—") : (v ?? "—"));
   const rows = [
     ["Goals", target.goals, incumbent.goals, true],
     ["Assists", target.assists, incumbent.assists, true],
@@ -9899,51 +9902,58 @@ function TransferFitBody({ target, incumbent, tLogo, iLogo, season, isWorldCup, 
     ["Cards", target.yellowCards, incumbent.yellowCards, false],
   ];
   let wa = 0, wb = 0;
-  rows.forEach(([, a, b, hi]) => { const x = num(a), y = num(b); if (x === y) return; ((hi ? x > y : x < y) ? wa++ : wb++); });
+  rows.forEach(([, a, b, hi]) => { const x = val(a, mA), y = val(b, mB); if (x === y) return; ((hi ? x > y : x < y) ? wa++ : wb++); });
   const lead = wa === wb ? "ALL SQUARE" : `${(wa > wb ? target : incumbent).name} LEADS ${Math.max(wa, wb)} OF ${rows.length}`.toUpperCase();
   const leadCol = wa === wb ? GOLD : wa > wb ? P : Gn;
   const sub = `${tag ? tag.toUpperCase() + " · " : ""}${isWorldCup ? "2026 WORLD CUP" : `${season}/${String((season + 1) % 100).padStart(2, "0")}`}`;
-  const side = (p, logo, col, apps) => {
+  const [tcA] = cxiTeamColors(target.team || "", ""), [tcB] = cxiTeamColors(incumbent.team || "", "");
+  const mins = m => `${Math.round(m).toLocaleString("en-GB")} MINS`;
+  const side = (p, logo, col, tc, m) => {
     const nm = p.name || "";
     return (
-      <div style={{ textAlign: "center", minWidth: 0 }}>
-        <div style={{ position: "relative", width: 96, height: 96, margin: "0 auto" }}>
-          <div style={{ position: "absolute", left: -18, top: -18, width: 132, height: 132, borderRadius: "50%", background: `radial-gradient(circle, ${cxiRgba(col, 0.35)}, ${cxiRgba(col, 0)} 68%)` }} />
-          <div style={{ position: "absolute", left: 0, top: 0, width: 96, height: 96, borderRadius: "50%", overflow: "hidden", background: "#1f2d47", border: `5px solid ${col}`, boxSizing: "border-box" }}>
+      <div style={{ textAlign: "center", minWidth: 0, position: "relative" }}>
+        <div style={{ position: "relative", width: 100, height: 100, margin: "0 auto" }}>
+          <div style={{ position: "absolute", left: -26, top: -26, width: 152, height: 152, borderRadius: "50%", background: `radial-gradient(circle, ${cxiRgba(tc, 0.55)}, ${cxiRgba(tc, 0)} 68%)` }} />
+          <div style={{ position: "absolute", left: 0, top: 0, width: 100, height: 100, borderRadius: "50%", overflow: "hidden", background: "#1f2d47", border: `5px solid ${col}`, boxSizing: "border-box" }}>
             {p.photo && <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
           </div>
-          {logo && <div style={{ position: "absolute", right: -14, bottom: -4, width: 46, height: 46, borderRadius: "50%", background: "#0b1220", border: "3px solid #ffffff", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <img src={logo} alt="" crossOrigin="anonymous" style={{ width: 28, height: 28, objectFit: "contain" }} />
+          {logo && <div style={{ position: "absolute", right: -16, bottom: -6, width: 50, height: 50, borderRadius: "50%", background: "#0b1220", border: "3px solid #ffffff", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <img src={logo} alt="" crossOrigin="anonymous" style={{ width: 30, height: 30, objectFit: "contain" }} />
           </div>}
         </div>
-        <div style={{ fontFamily: CXI_FONT, fontSize: nm.length > 13 ? 28 : 32, fontWeight: 900, color: col, lineHeight: 1, marginTop: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm}</div>
+        <div style={{ fontFamily: CXI_FONT, fontSize: nm.length > 13 ? 28 : 33, fontWeight: 900, color: col, lineHeight: 1, marginTop: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm}</div>
         <div style={{ fontFamily: CXI_FONT, fontSize: 19, fontWeight: 700, color: "#e2e8f0", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.team}{p.age ? ` · ${p.age}y` : ""}</div>
-        <div style={{ fontFamily: CXI_FONT, fontSize: 16, fontWeight: 700, color: "#94a3b8", letterSpacing: 1.5, textTransform: "uppercase" }}>{apps ?? 0} apps</div>
+        <div style={{ display: "inline-block", marginTop: 6, border: `2px solid ${cxiRgba(col, 0.8)}`, background: cxiRgba(col, 0.16), color: "#ffffff", borderRadius: 999, padding: "1px 12px", fontFamily: CXI_FONT, fontSize: 18, fontWeight: 800, letterSpacing: 1.5 }}>{mins(m)}</div>
       </div>
     );
   };
   return (
-    <div style={{ padding: "46px 18px 14px", fontFamily: CXI_FONT }}>
-      <div style={{ textAlign: "center" }}>
+    <div style={{ padding: "46px 18px 14px", fontFamily: CXI_FONT, position: "relative", overflow: "hidden" }}>
+      <div style={{ position: "absolute", left: 0, top: 150, width: 230, height: 250, background: `linear-gradient(180deg, ${cxiRgba(P, 0)}, ${cxiRgba(P, 0.18)} 30%, ${cxiRgba(P, 0)})` }} />
+      <div style={{ position: "absolute", right: 0, top: 150, width: 230, height: 250, background: `linear-gradient(180deg, ${cxiRgba(Gn, 0)}, ${cxiRgba(Gn, 0.16)} 30%, ${cxiRgba(Gn, 0)})` }} />
+      {tLogo && <img src={tLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", left: -70, top: 140, width: 270, height: 270, objectFit: "contain", opacity: 0.09 }} />}
+      {iLogo && <img src={iLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -70, top: 140, width: 270, height: 270, objectFit: "contain", opacity: 0.09 }} />}
+      <div style={{ position: "relative", textAlign: "center" }}>
         <div style={{ fontSize: 54, fontWeight: 900, color: "#ffffff", lineHeight: 1, letterSpacing: 2, textTransform: "uppercase" }}>Transfer Fit</div>
         <div style={{ fontSize: 22, fontWeight: 800, color: GOLD, letterSpacing: 4, marginTop: 6, textTransform: "uppercase" }}>{sub}</div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 54px 1fr", alignItems: "start", marginTop: 16 }}>
-        {side(target, tLogo, P, target.appearances)}
-        <div style={{ marginTop: 24, width: 54, height: 54, borderRadius: "50%", background: GOLD, color: "#0b1220", fontSize: 28, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center" }}>VS</div>
-        {side(incumbent, iLogo, Gn, incumbent.appearances)}
+      <div style={{ position: "relative", display: "grid", gridTemplateColumns: "1fr 54px 1fr", alignItems: "start", marginTop: 18 }}>
+        {side(target, tLogo, P, tcA, mA)}
+        <div style={{ marginTop: 26, width: 54, height: 54, borderRadius: "50%", background: GOLD, color: "#0b1220", fontSize: 28, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center" }}>VS</div>
+        {side(incumbent, iLogo, Gn, tcB, mB)}
       </div>
-      <div style={{ margin: "12px auto 6px", textAlign: "center" }}>
-        <span style={{ display: "inline-block", background: leadCol, color: "#0b1220", fontSize: 21, fontWeight: 900, letterSpacing: 2, padding: "4px 18px", borderRadius: 999 }}>{lead}</span>
+      <div style={{ position: "relative", margin: "12px auto 6px", textAlign: "center" }}>
+        <span style={{ display: "inline-block", background: leadCol, color: "#0b1220", fontSize: 22, fontWeight: 900, letterSpacing: 2, padding: "4px 20px", borderRadius: 999 }}>{lead}</span>
       </div>
-      <div>
-        {rows.map(([label, a, b, hi]) => {
-          const x = num(a), y = num(b), tie = x === y;
+      {per90 && <div style={{ position: "relative", textAlign: "center", fontSize: 16, fontWeight: 800, color: GOLD, letterSpacing: 3, marginBottom: 2 }}>EVERY STAT PER 90 MINUTES</div>}
+      <div style={{ position: "relative" }}>
+        {rows.map(([label, a, b, hi], ri) => {
+          const x = val(a, mA), y = val(b, mB), tie = x === y;
           const aw = !tie && (hi ? x > y : x < y), bw = !tie && !aw;
           const tot = x + y, pa = tot ? Math.max(8, Math.min(92, (x / tot) * 100)) : 50;
           return (
-            <div key={label} style={{ display: "grid", gridTemplateColumns: "70px 1fr 70px", alignItems: "center", height: 42 }}>
-              <div style={{ fontSize: aw ? 38 : 30, fontWeight: 900, lineHeight: 1, color: aw ? P : tie ? "#ffffff" : "#7c8aa5" }}>{a ?? "—"}</div>
+            <div key={label} style={{ display: "grid", gridTemplateColumns: per90 ? "84px 1fr 84px" : "66px 1fr 66px", alignItems: "center", height: 40, padding: "0 10px", boxSizing: "border-box", borderRadius: 10, background: ri % 2 === 0 ? "rgba(255,255,255,0.05)" : "transparent" }}>
+              <div style={{ fontSize: per90 ? (aw ? 34 : 28) : (aw ? 38 : 30), fontWeight: 900, lineHeight: 1, color: aw ? P : tie ? "#ffffff" : "#7c8aa5" }}>{show(a, mA)}</div>
               <div>
                 <div style={{ fontSize: 17, fontWeight: 800, color: "#cbd5e1", letterSpacing: 2, textTransform: "uppercase", textAlign: "center", lineHeight: 1, marginBottom: 5 }}>{label}</div>
                 <div style={{ display: "flex", gap: 4, height: 7 }}>
@@ -9951,12 +9961,12 @@ function TransferFitBody({ target, incumbent, tLogo, iLogo, season, isWorldCup, 
                   <div style={{ flex: 1, borderRadius: 3, background: bw || tie ? Gn : cxiRgba(Gn, 0.35) }} />
                 </div>
               </div>
-              <div style={{ fontSize: bw ? 38 : 30, fontWeight: 900, lineHeight: 1, color: bw ? Gn : tie ? "#ffffff" : "#7c8aa5", textAlign: "right" }}>{b ?? "—"}</div>
+              <div style={{ fontSize: per90 ? (bw ? 34 : 28) : (bw ? 38 : 30), fontWeight: 900, lineHeight: 1, color: bw ? Gn : tie ? "#ffffff" : "#7c8aa5", textAlign: "right" }}>{show(b, mB)}</div>
             </div>
           );
         })}
       </div>
-      <div style={{ textAlign: "center", fontSize: 17, fontWeight: 700, color: "#94a3b8", letterSpacing: 3, marginTop: 6, textTransform: "uppercase" }}>Deep433 · only on Deep433</div>
+      <div style={{ position: "relative", textAlign: "center", fontSize: 17, fontWeight: 700, color: "#94a3b8", letterSpacing: 3, marginTop: 6, textTransform: "uppercase" }}>Deep433 · only on Deep433</div>
     </div>
   );
 }
@@ -10061,6 +10071,7 @@ function TransferFitGraphic() {
   const [suggestTargetTeam, setSuggestTargetTeam] = useState([]);
   const [targetTeam, setTargetTeam] = useState(null);
   const [fitTag, setFitTag] = useState("January window");
+  const [fitPer90, setFitPer90] = useState(false);
   const [searchingTargetTeam, setSearchingTargetTeam] = useState(false);
   const [targetSquad, setTargetSquad] = useState([]);
   const [targetPlayerId, setTargetPlayerId] = useState("");
@@ -10202,6 +10213,10 @@ function TransferFitGraphic() {
             onChange={e => setFitTag(e.target.value)}
             style={{ width: "100%", background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontSize: 13, padding: "9px 12px", outline: "none", fontFamily: "inherit" }}
           />
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#e2e8f0", marginTop: 8 }}>
+            <input type="checkbox" checked={fitPer90} onChange={e => setFitPer90(e.target.checked)} />
+            Show every stat per 90 minutes (fairer when one player has played more)
+          </label>
         </div>
       )}
 
@@ -10210,7 +10225,7 @@ function TransferFitGraphic() {
       {target && incumbent && (
         <>
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
-            <TransferFitBody target={target} incumbent={incumbent} tLogo={targetTeam?.logo} iLogo={incumbentTeam?.logo} season={season} isWorldCup={isWorldCup} tag={fitTag} />
+            <TransferFitBody target={target} incumbent={incumbent} tLogo={target.teamLogo || targetTeam?.logo} iLogo={incumbent.teamLogo || incumbentTeam?.logo} season={season} isWorldCup={isWorldCup} tag={fitTag} per90={fitPer90} />
           </GraphicCard>
           <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#a855f7,#818cf8)", border: "none", borderRadius: 8, color: "#fff", cursor: "pointer", fontFamily: "inherit", fontSize: 19, fontWeight: 800, padding: "12px", width: "100%" }}>
             {downloading ? "Generating..." : "⬇ Download PNG"}
