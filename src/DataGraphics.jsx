@@ -12291,43 +12291,58 @@ function BeyondScoresheetGraphic() {
           </div>
 
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
-            <div style={{ padding: "24px 18px" }}>
-              <div style={{ textAlign: "center", marginBottom: 4 }}>
-                <span style={{ fontSize: 11, color: "#4ade80", fontWeight: 700, textTransform: "uppercase", letterSpacing: 1.5 }}>👁️ Beyond The Scoresheet</span>
-              </div>
-
-              <div style={{ textAlign: "center", marginBottom: 18 }}>
-                {player.photo && <img src={player.photo} alt="" crossOrigin="anonymous" style={{ width: 88, height: 88, borderRadius: "50%", objectFit: "cover", border: "3px solid #4ade80", margin: "0 auto 10px" }} />}
-                <div style={{ fontSize: 22, fontWeight: 900, color: "#f0f0f0" }}>{player.name}</div>
-                <div style={{ fontSize: 13, color: "#e2e8f0", marginTop: 2 }}>{player.team}</div>
-              </div>
-
-              {note && (
-                <div style={{ background: "#13131f", border: "1px solid #4ade8033", borderRadius: 10, padding: "12px 16px", marginBottom: 16, textAlign: "center" }}>
-                  <span style={{ fontSize: 13, color: "#f0f0f0", fontStyle: "italic" }}>"{note}"</span>
-                </div>
-              )}
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                {[
-                  { label: "Goals", value: player.goals, color: "#e2e8f0" },
-                  { label: "Assists", value: player.assists, color: "#e2e8f0" },
-                  { label: "Tackles", value: player.tackles, color: "#4ade80" },
-                  { label: "Interceptions", value: player.interceptions, color: "#60a5fa" },
-                  { label: "Duels Won", value: player.duelsWon, color: "#f59e0b" },
-                  { label: "Key Passes", value: player.keyPasses, color: "#a855f7" },
-                  { label: "Acc. Passes", value: player.passAccuracy ?? null, color: "#4ade80" },
-                  { label: "Apps", value: player.appearances, color: "#e2e8f0" },
-                ].map(s => (
-                  <div key={s.label} style={{ background: "#13131f", borderRadius: 10, padding: "14px 10px", textAlign: "center" }}>
-                    <div style={{ fontSize: 26, fontWeight: 900, color: s.color }}>{s.value ?? "—"}</div>
-                    <div style={{ fontSize: 11, color: "#e2e8f0", marginTop: 3, textTransform: "uppercase", letterSpacing: 0.5 }}>{s.label}</div>
+            {(() => {
+              const [tc] = cxiTeamColors(player.team || "", "");
+              const work = [
+                { label: "Tackles", value: player.tackles, color: "#4ade80" },
+                { label: "Interceptions", value: player.interceptions, color: "#60a5fa" },
+                { label: "Duels won", value: player.duelsWon, color: "#fbbf24" },
+                { label: "Key passes", value: player.keyPasses, color: "#c084fc" },
+              ];
+              const more = [
+                { label: "Goals", value: player.goals },
+                { label: "Assists", value: player.assists },
+                { label: "Acc. passes", value: player.passAccuracy ?? null },
+                { label: "Apps", value: player.appearances },
+              ];
+              return (
+                <div style={{ position: "relative", overflow: "hidden", padding: "62px 16px 14px", background: `radial-gradient(ellipse at 50% 12%, ${cxiRgba(tc, 0.5)}, transparent 62%), #0a0d18`, boxSizing: "border-box" }}>
+                  {player.teamLogo && <img src={player.teamLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -50, top: 40, width: 300, height: 300, objectFit: "contain", opacity: 0.1 }} />}
+                  <div style={{ position: "relative", textAlign: "center" }}>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 34, fontWeight: 900, letterSpacing: 4, textTransform: "uppercase", color: "#ffffff", lineHeight: 1 }}>Beyond the scoresheet</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 19, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#4ade80", marginTop: 3 }}>The work that does not make headlines</div>
                   </div>
-                ))}
-              </div>
-
-              <div style={{ fontSize: 10, color: "#e2e8f0", textAlign: "center", marginTop: 14 }}>Not on the scoresheet. Still doing the work.</div>
-            </div>
+                  <div style={{ position: "relative", textAlign: "center", marginTop: 14 }}>
+                    <div style={{ position: "relative", width: 150, height: 150, margin: "0 auto" }}>
+                      {player.photo ? <img src={player.photo} alt="" crossOrigin="anonymous" style={{ width: 150, height: 150, borderRadius: "50%", objectFit: "cover", border: "5px solid #4ade80", background: "#ffffff", boxSizing: "border-box" }} /> : <div style={{ width: 150, height: 150, borderRadius: "50%", border: "5px solid #4ade80", boxSizing: "border-box" }} />}
+                      {player.teamLogo && <img src={player.teamLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -10, bottom: -4, width: 54, height: 54, objectFit: "contain", background: "#0a0d18", borderRadius: "50%", padding: 5, border: `3px solid ${tc}`, boxSizing: "border-box" }} />}
+                    </div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: (() => { const n = String(player.name || "").length; return n > 22 ? 34 : n > 18 ? 38 : n > 13 ? 42 : 56; })(), fontWeight: 900, letterSpacing: 1, textTransform: "uppercase", color: "#ffffff", lineHeight: 1, marginTop: 12, whiteSpace: "nowrap" }}>{player.name}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 24, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 4 }}>{player.team}</div>
+                  </div>
+                  {note && (
+                    <div style={{ position: "relative", background: "rgba(255,255,255,0.06)", borderLeft: "5px solid #4ade80", borderRadius: 8, padding: "9px 14px", marginTop: 12, fontFamily: CXI_FONT, fontSize: 22, fontWeight: 700, color: "#f1f5f9", textAlign: "center" }}>{note}</div>
+                  )}
+                  <div style={{ position: "relative", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 14 }}>
+                    {work.map(w => (
+                      <div key={w.label} style={{ background: "rgba(255,255,255,0.07)", border: `2px solid ${w.color}55`, borderRadius: 14, padding: "10px 8px 8px", textAlign: "center" }}>
+                        <div style={{ fontFamily: CXI_FONT, fontSize: 64, fontWeight: 900, color: w.color, lineHeight: 1 }}>{w.value ?? "-"}</div>
+                        <div style={{ fontFamily: CXI_FONT, fontSize: 21, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: "#e2e8f0", marginTop: 2 }}>{w.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginTop: 10 }}>
+                    {more.map(w => (
+                      <div key={w.label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: "6px 2px 5px", textAlign: "center" }}>
+                        <div style={{ fontFamily: CXI_FONT, fontSize: 32, fontWeight: 900, color: "#ffffff", lineHeight: 1 }}>{w.value ?? "-"}</div>
+                        <div style={{ fontFamily: CXI_FONT, fontSize: 15, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: "#94a3b8", marginTop: 1 }}>{w.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ position: "relative", textAlign: "center", marginTop: 3, fontFamily: CXI_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#94a3b8" }}>Deep433 · only on Deep433</div>
+                </div>
+              );
+            })()}
           </GraphicCard>
           <button onClick={() => download(false)} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>
             {downloading ? "Generating..." : "⬇ Download PNG"}
