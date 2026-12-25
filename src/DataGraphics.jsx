@@ -1772,19 +1772,19 @@ function CombinedXIGraphic() {
                 <div style={{ position: "absolute", left: "24%", right: "24%", top: 0, height: "14%", border: "2px solid rgba(255,255,255,0.4)", borderTop: "none", boxSizing: "border-box" }} />
                 <div style={{ position: "absolute", left: "24%", right: "24%", bottom: 0, height: "14%", border: "2px solid rgba(255,255,255,0.4)", borderBottom: "none", boxSizing: "border-box" }} />
               </div>
-              <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: `${46 * sc}px 8px 0`, textAlign: "center" }}>
-                <div style={{ fontFamily: CXI_FONT, fontSize: 50 * sc, fontWeight: 900, letterSpacing: 6 * sc, textTransform: "uppercase", color: "#ffffff", lineHeight: 1, textShadow: "0 2px 12px rgba(0,0,0,0.7)" }}>Combined XI</div>
+              <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: `${62 * sc}px 8px 0`, textAlign: "center" }}>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 58 * sc, fontWeight: 900, letterSpacing: 6 * sc, textTransform: "uppercase", color: "#ffffff", lineHeight: 1, textShadow: "0 2px 12px rgba(0,0,0,0.7)" }}>Combined XI</div>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 * sc, marginTop: 6 * sc }}>
-                  {fx?.homeLogo && <img src={fx.homeLogo} alt="" crossOrigin="anonymous" style={{ width: 38 * sc, height: 38 * sc, objectFit: "contain" }} />}
-                  <div style={{ fontFamily: CXI_FONT, fontSize: 32 * sc, fontWeight: 800, color: "#ffffff", textTransform: "uppercase", letterSpacing: 1, textShadow: "0 2px 8px rgba(0,0,0,0.7)" }}>{fx?.home} v {fx?.away}</div>
-                  {fx?.awayLogo && <img src={fx.awayLogo} alt="" crossOrigin="anonymous" style={{ width: 38 * sc, height: 38 * sc, objectFit: "contain" }} />}
+                  {fx?.homeLogo && <img src={fx.homeLogo} alt="" crossOrigin="anonymous" style={{ width: 42 * sc, height: 42 * sc, objectFit: "contain" }} />}
+                  <div style={{ fontFamily: CXI_FONT, fontSize: 36 * sc, fontWeight: 900, color: "#ffffff", textTransform: "uppercase", letterSpacing: 1, textShadow: "0 2px 8px rgba(0,0,0,0.8)" }}>{fx?.home} v {fx?.away}</div>
+                  {fx?.awayLogo && <img src={fx.awayLogo} alt="" crossOrigin="anonymous" style={{ width: 42 * sc, height: 42 * sc, objectFit: "contain" }} />}
                 </div>
-                <div style={{ fontFamily: CXI_FONT, fontSize: 16 * sc, fontWeight: 700, letterSpacing: 4 * sc, color: "#e2e8f0", textTransform: "uppercase", marginTop: 2 * sc }}>{season} league ratings</div>
+
               </div>
               {rows.map((row, ri) => cxiRowXs(row.length).map((x, pi) => {
                   const p = row[pi];
                   const big = row.length < 5;
-                  const size = (big ? 68 : 60) * sc, boxW = (big ? 112 : 92) * sc, pillFs = (big ? 20 : 17) * sc;
+                  const size = (big ? 74 : 66) * sc, boxW = (big ? 128 : 100) * sc, pillFs = (big ? 28 : 24) * sc;
                   const box = { position: "absolute", left: `${x}%`, top: `${rowY[ri]}%`, width: boxW, marginLeft: -boxW / 2, marginTop: -size / 2, textAlign: "center" };
                   if (!p) return (
                     <div key={`${ri}-${pi}`} style={box}>
@@ -1794,15 +1794,15 @@ function CombinedXIGraphic() {
                   const top = p.rating === topRating, c = top ? "#facc15" : COL[p.side];
                   const surname = motmSurname(p.name);
                   // Long surnames shrink a little so they always fit inside their slot.
-                  const nameFs = (big ? 22 : 18) * sc * Math.max(0.72, Math.min(1, 8 / Math.max(surname.length, 1)));
+                  const nameFs = (big ? 31 : 26) * sc * Math.max(0.7, Math.min(1, 8 / Math.max(surname.length, 1)));
                   const photoStyle = { width: size, height: size, borderRadius: "50%", objectFit: "cover", border: `${Math.max(3, 4 * sc)}px solid ${c}`, boxSizing: "border-box", background: "#0a0f0a", boxShadow: top ? "0 0 0 4px rgba(250,204,21,0.4), 0 6px 14px rgba(0,0,0,0.6)" : "0 6px 14px rgba(0,0,0,0.6)", display: "block" };
                   return (
                     <div key={`${ri}-${pi}`} style={box}>
                       <div style={{ position: "relative", width: size, margin: "0 auto" }}>
                         {p.photo ? <img src={p.photo} alt="" crossOrigin="anonymous" style={photoStyle} /> : <div style={photoStyle} />}
-                        <div style={{ position: "absolute", top: -8 * sc, right: -16 * sc, padding: `0 ${7 * sc}px`, borderRadius: 8, fontFamily: CXI_FONT, fontWeight: 900, fontSize: pillFs, lineHeight: 1.3, background: c, color: cxiInk(c), border: "2px solid #0a0a12", boxShadow: "0 3px 8px rgba(0,0,0,0.5)", whiteSpace: "nowrap" }}>{p.rating ? p.rating.toFixed(2) : "–"}</div>
+                        <div style={{ position: "absolute", top: -10 * sc, right: -22 * sc, padding: `0 ${7 * sc}px`, borderRadius: 9, fontFamily: CXI_FONT, fontWeight: 900, fontSize: pillFs, lineHeight: 1.3, background: c, color: cxiInk(c), border: "2px solid #0a0a12", boxShadow: "0 3px 8px rgba(0,0,0,0.5)", whiteSpace: "nowrap" }}>{p.rating ? p.rating.toFixed(2) : "–"}</div>
                       </div>
-                      <div style={{ display: "inline-block", maxWidth: boxW + 8 * sc, marginTop: 4 * sc, padding: `1px ${6 * sc}px 0`, background: top ? "#facc15" : "#0a0a12", color: top ? "#1a1400" : "#ffffff", fontFamily: CXI_FONT, fontWeight: 900, fontSize: nameFs, letterSpacing: 0.3, textTransform: "uppercase", lineHeight: 1.2, borderBottom: `3px solid ${c}`, whiteSpace: "nowrap", boxSizing: "border-box" }}>{surname}</div>
+                      <div style={{ display: "inline-block", maxWidth: boxW + 8 * sc, marginTop: 4 * sc, padding: `1px ${7 * sc}px 0`, background: top ? "#facc15" : "#0a0a12", color: top ? "#1a1400" : "#ffffff", fontFamily: CXI_FONT, fontWeight: 900, fontSize: nameFs, letterSpacing: 0.6, textTransform: "uppercase", lineHeight: 1.2, borderBottom: `4px solid ${c}`, whiteSpace: "nowrap", boxSizing: "border-box" }}>{surname}</div>
                     </div>
                   );
                 }))}
@@ -1812,11 +1812,11 @@ function CombinedXIGraphic() {
                     <div key={side} style={{ display: "flex", alignItems: "center", gap: 7 * sc }}>
                       <div style={{ width: 15 * sc, height: 15 * sc, borderRadius: "50%", background: COL[side], border: "2px solid rgba(255,255,255,0.8)", boxSizing: "border-box" }} />
                       {logo && <img src={logo} alt="" crossOrigin="anonymous" style={{ width: 26 * sc, height: 26 * sc, objectFit: "contain" }} />}
-                      <div style={{ fontFamily: CXI_FONT, fontSize: 22 * sc, fontWeight: 800, color: "#ffffff", textTransform: "uppercase", letterSpacing: 0.5 }}>{name} ({n})</div>
+                      <div style={{ fontFamily: CXI_FONT, fontSize: 26 * sc, fontWeight: 900, color: "#ffffff", textTransform: "uppercase", letterSpacing: 0.5 }}>{name} ({n})</div>
                     </div>
                   ))}
                 </div>
-                <div style={{ textAlign: "center", fontFamily: CXI_FONT, fontSize: 14 * sc, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#cbd5e1", marginTop: 4 * sc }}>Deep433 rating · only on Deep433</div>
+                <div style={{ textAlign: "center", fontFamily: CXI_FONT, fontSize: 18 * sc, fontWeight: 800, letterSpacing: 2.5, textTransform: "uppercase", color: "#e2e8f0", marginTop: 4 * sc }}>{season} Deep433 rating · only on Deep433</div>
               </div>
             </div>
           </GraphicCard>
@@ -2375,6 +2375,121 @@ function SeasonCompareGraphic() {
               </div>
               {panel(data.prev, lab(season - 1), tc)}
               <div style={{ marginTop: "auto", textAlign: "center", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#94a3b8", paddingTop: 4 }}>Deep433 · only on Deep433</div>
+            </div>
+          </GraphicCard>
+          <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>{downloading ? "Generating..." : "⬇ Download PNG"}</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── EUROPE BEST 20 (hypothetical table) ─────────────────────────────────────
+// Clubs from every chosen Deep433 league in one table, ranked by points per game (points divided by games played),
+// so leagues with different games played compare fairly. Data from /api/team-stats?mode=europetable, one league per call.
+// Fixed pixel sizes designed for the 460px download width.
+const ET_LEAGUES = [
+  ["pl", "Premier League", "ENG", true], ["laliga", "La Liga", "ESP", true], ["seriea", "Serie A", "ITA", true], ["bundesliga", "Bundesliga", "GER", true], ["ligue1", "Ligue 1", "FRA", true],
+  ["primeiraliga", "Primeira Liga", "POR", true], ["eredivisie", "Eredivisie", "NED", true], ["belgianpro", "Belgian Pro League", "BEL", true], ["scotprem", "Scottish Premiership", "SCO", true],
+  ["superlig", "Super Lig", "TUR", true], ["austrianbl", "Austrian Bundesliga", "AUT", true], ["superleaguegr", "Greek Super League", "GRE", true], ["ukraine", "Ukrainian Premier League", "UKR", true],
+  ["swisssl", "Swiss Super League", "SUI", true], ["czechfl", "Czech First League", "CZE", true], ["croatiahnl", "Croatian HNL", "CRO", true], ["danishsl", "Danish Superliga", "DEN", true], ["serbiasl", "Serbian SuperLiga", "SRB", true],
+  ["championship", "Championship", "ENG2", false], ["ligue2", "Ligue 2", "FRA2", false], ["bundesliga2", "Bundesliga 2", "GER2", false], ["serieb", "Serie B", "ITA2", false], ["segunda", "Segunda", "ESP2", false],
+];
+function EuropeTableGraphic() {
+  const cardRef = useRef(null);
+  const [on, setOn] = useState(() => ET_LEAGUES.filter(l => l[3]).map(l => l[0]));
+  const [minGames, setMinGames] = useState("8");
+  const [count, setCount] = useState(20);
+  const [worst, setWorst] = useState(false);
+  const [stat, setStat] = useState("points"); // points | attack | defence
+  const [rows, setRows] = useState(null);
+  const [season, setSeason] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const sel = { background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontFamily: "inherit", fontSize: 14, padding: "8px 10px" };
+  const toggle = (k) => setOn(on.includes(k) ? on.filter(x => x !== k) : [...on, k]);
+  const load = async () => {
+    setLoading(true); setError(""); setRows(null);
+    const all = []; let failed = 0, done = 0, seasonSeen = null;
+    try {
+      for (let i = 0; i < on.length; i += 4) {
+        const batch = on.slice(i, i + 4);
+        const got = await Promise.all(batch.map(k => fetch(`/api/team-stats?mode=europetable&leagueId=${k}`).then(r => r.json()).catch(() => null)));
+        got.forEach((d, j) => {
+          const meta = ET_LEAGUES.find(l => l[0] === batch[j]);
+          if (!d?.available) { failed++; return; }
+          if (!seasonSeen && batch[j] === "pl") seasonSeen = d.season;
+          if (!seasonSeen) seasonSeen = d.season;
+          d.rows.forEach(r => all.push({ ...r, lk: meta[0], code: meta[2] }));
+        });
+        done += batch.length; setProgress(`Loaded ${done} of ${on.length} leagues`);
+      }
+      if (!all.length) throw new Error("No tables found. Check the leagues are live in the API.");
+      setRows(all); setSeason(seasonSeen);
+      if (failed) setError(`${failed} league${failed > 1 ? "s" : ""} had no table yet and were skipped.`);
+    } catch (e) { setError(e.message); }
+    setProgress(""); setLoading(false);
+  };
+  const mg = parseInt(minGames) || 0;
+  const STATS = { points: { sub: "Points per game", col: "Pts", rate: "PPG", tot: r => r.points }, attack: { sub: "Goals scored per game", col: "GF", rate: "GPG", tot: r => r.gf }, defence: { sub: "Goals conceded per game", col: "GA", rate: "GAPG", tot: r => r.ga } };
+  const SD = STATS[stat];
+  const lowIsBest = stat === "defence";
+  const sgn = worst ? -1 : 1;
+  const table = rows ? rows.filter(r => r.played >= Math.max(1, mg)).map(r => ({ ...r, val: SD.tot(r) / r.played, tot: SD.tot(r), ppg: r.points / r.played })).sort((a, b) => sgn * ((lowIsBest ? a.val - b.val : b.val - a.val) || (b.ppg - a.ppg))).slice(0, count) : [];
+  const download = async () => { setDownloading(true); try { await downloadCardImage(cardRef.current, `deep433-europe-${stat}-${worst ? "worst" : "best"}-${count}.png`); } catch { alert("Download failed"); } setDownloading(false); };
+  const rowH = count <= 10 ? 44 : count <= 15 ? 34 : 27;
+  const fs = count <= 10 ? 27 : count <= 15 ? 23 : 20;
+  const lab = season ? `${season}/${String(season + 1).slice(2)}` : "";
+  const GRID = "28px 26px 1fr 42px 30px 40px 66px";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ fontSize: 12, color: "#94a3b8" }}>Every tapped league is pulled live, then all clubs are ranked together by points per game. Tap a league to leave it out.</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {ET_LEAGUES.map(([k, n, c]) => {
+          const a = on.includes(k);
+          return <button key={k} onClick={() => toggle(k)} style={{ ...sel, padding: "5px 9px", fontSize: 12, cursor: "pointer", fontWeight: 700, borderColor: a ? "#facc15" : "#2a2a3a", color: a ? "#facc15" : "#64748b", opacity: a ? 1 : 0.7 }}>{n}</button>;
+        })}
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        {[["points", "Points"], ["attack", "Attack"], ["defence", "Defence"]].map(([k, l]) => <button key={k} onClick={() => setStat(k)} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, fontSize: 16, background: stat === k ? "#facc15" : "#13131f", color: stat === k ? "#1a1400" : "#e2e8f0" }}>{l}</button>)}
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        {[[false, "Best"], [true, "Worst"]].map(([w, l]) => <button key={l} onClick={() => setWorst(w)} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, fontSize: 16, background: worst === w ? (w ? "#f87171" : "#4ade80") : "#13131f", color: worst === w ? "#0a0a0a" : "#e2e8f0" }}>{l}</button>)}
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <input value={minGames} onChange={e => setMinGames(e.target.value.replace(/\D/g, ""))} placeholder="Min games" style={{ ...sel, width: 110, fontSize: 15 }} />
+        <span style={{ fontSize: 12, color: "#94a3b8", flex: 1 }}>Minimum games played to qualify</span>
+        {[10, 15, 20].map(k => <button key={k} onClick={() => setCount(k)} style={{ ...sel, cursor: "pointer", fontWeight: 800, background: count === k ? "#4ade80" : "#13131f", color: count === k ? "#0a0f0a" : "#e2e8f0" }}>{k}</button>)}
+      </div>
+      <button onClick={load} disabled={loading || !on.length} style={{ ...sel, cursor: "pointer", fontWeight: 800, background: "#facc15", color: "#1a1400" }}>{loading ? (progress || "Loading...") : rows ? "Reload" : "Load tables"}</button>
+      {error && <div style={{ color: "#f87171", fontSize: 14 }}>{error}</div>}
+      {rows && (
+        <>
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={460}>
+            <div style={{ position: "relative", width: "100%", minHeight: 613, boxSizing: "border-box", padding: "54px 14px 12px", display: "flex", flexDirection: "column", gap: 8, background: "radial-gradient(ellipse at 50% 0%, rgba(251,191,36,0.30), transparent 62%), #0b0f1c" }}>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>Europe's {worst ? "worst" : "best"} {count}</div>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>{SD.sub} · {lab}</div>
+              </div>
+              <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "8px 8px 6px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 6, padding: "0 8px 3px", fontFamily: CXI_FONT, fontSize: 13, fontWeight: 800, letterSpacing: 1.5, color: "#64748b", textTransform: "uppercase" }}>
+                  <div style={{ textAlign: "center" }}>#</div><div /><div>Club</div><div style={{ textAlign: "center" }}>Lge</div><div style={{ textAlign: "center" }}>P</div><div style={{ textAlign: "center" }}>{SD.col}</div><div style={{ textAlign: "right" }}>{SD.rate}</div>
+                </div>
+                {table.map((r, i) => (
+                  <div key={r.lk + r.id} style={{ display: "grid", gridTemplateColumns: GRID, gap: 6, alignItems: "center", height: rowH, padding: "0 8px", borderRadius: 8, background: i % 2 === 0 ? "rgba(255,255,255,0.045)" : "transparent" }}>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: fs + 2, fontWeight: 900, textAlign: "center", color: i < 3 ? (worst ? "#f87171" : "#fbbf24") : "#cbd5e1" }}>{i + 1}</div>
+                    {r.logo ? <img src={r.logo} alt="" crossOrigin="anonymous" style={{ width: rowH > 30 ? 30 : 24, height: rowH > 30 ? 30 : 24, objectFit: "contain" }} /> : <div />}
+                    <div style={{ fontFamily: CXI_FONT, fontSize: fs, fontWeight: 800, color: "#ffffff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 13, fontWeight: 800, letterSpacing: 0.5, color: "#94a3b8", textAlign: "center", background: "rgba(255,255,255,0.07)", borderRadius: 5, lineHeight: "17px" }}>{r.code}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 700, color: "#94a3b8", textAlign: "center" }}>{r.played}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: fs, fontWeight: 800, color: "#e2e8f0", textAlign: "center" }}>{r.tot}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: fs + 5, fontWeight: 900, color: "#fbbf24", textAlign: "right" }}>{r.val.toFixed(2)}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ marginTop: "auto", textAlign: "center", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#94a3b8", paddingTop: 2 }}>Deep433 · only on Deep433</div>
             </div>
           </GraphicCard>
           <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>{downloading ? "Generating..." : "⬇ Download PNG"}</button>
@@ -15600,7 +15715,7 @@ const LAB_META = {
   quickvs: ["The Battle", "swords", "players"],
   team: ["Team Stats", "shield", "teams"], teamcompare: ["Team Compare", "swords", "teams"], currentseasoncompare: ["Season Compare", "swords", "teams"],
   leaguetotals: ["League Totals", "chart", "teams"], bestofeurope: ["Best of Europe", "trophy", "teams"], teambattle: ["Team Battle", "swords", "teams"],
-  backfourbattle: ["Back Four", "shield", "teams"], triobattle: ["Trio Battle", "swords", "teams"], statboard: ["Stat of the day", "chart", "teams"], seasoncompare: ["Season compare", "chart", "teams"], playerboard: ["Player stat of the day", "user", "players"],
+  backfourbattle: ["Back Four", "shield", "teams"], triobattle: ["Trio Battle", "swords", "teams"], statboard: ["Stat of the day", "chart", "teams"], seasoncompare: ["Season compare", "chart", "teams"], europetable: ["Europe best 20", "chart", "teams"], playerboard: ["Player stat of the day", "user", "players"],
   weeklypicks: ["Weekly Picks", "target", "predictions"], weeklyresults: ["Picks Results", "chart", "predictions"], lockedin: ["Locked In", "list", "predictions"],
   matchresults: ["Match Results", "chart", "predictions"], resultsroundup: ["Roundup", "sparkles", "predictions"], curatedmatches: ["Curated", "list", "predictions"],
   premiumcard: ["Premium card", "star", "predictions"], picksreport: ["Picks report", "list", "predictions"],
@@ -15708,6 +15823,7 @@ export default function DataGraphics({ history = [], supabase }) {
     { id: "premiumcard", label: "⭐ Premium match card" },
     { id: "statboard", label: "📊 Stat of the day" },
     { id: "seasoncompare", label: "🆚 Season compare (one stat, one team)" },
+    { id: "europetable", label: "🌍 Europe best 20 (points per game)" },
     { id: "playerboard", label: "🧑 Player stat of the day" },
     { id: "player",   label: "⭐ Player Ratings" },
     { id: "startingxi", label: "📋 Starting XI (confirmed or pick)" },
@@ -15790,6 +15906,7 @@ export default function DataGraphics({ history = [], supabase }) {
       {activeSection === "premiumcard" && <PremiumMatchGraphic />}
       {activeSection === "statboard" && <StatBoardGraphic />}
       {activeSection === "seasoncompare" && <SeasonCompareGraphic />}
+      {activeSection === "europetable" && <EuropeTableGraphic />}
       {activeSection === "playerboard" && <PlayerBoardGraphic />}
       {activeSection === "player"   && <PlayerRatingsGraphic />}
       {activeSection === "startingxi" && <StartingXIGraphic />}
