@@ -1,1105 +1,439 @@
-// /api/team-stats.js
-// Multi-mode endpoint:
-// mode=stats (default): /api/team-stats?leagueId=pl&teamId=33
-// mode=teamsearch: /api/team-stats?mode=teamsearch&query=Arsenal
-// mode=playersearch: /api/team-stats?mode=playersearch&query=Messi&leagueId=wc2026
+// /api/stat-board.js
+// Season stats for every team in one league, built for the Deep433 "Stat of the day" cards.
+//
+// Request cost: 1 standings call + 1 team-statistics call per team (about 21 for a 20-team league).
+// The response is cached on Vercel for 24h, so repeat visits cost nothing.
+//   /api/stat-board?leagueId=pl
+//
+// What comes back per team: played, goals for/against, clean sheets, failed to score,
+// (type=players gives player stats, type=var gives VAR events.)
+// goals in minutes 76+ (late goals for), goals conceded in minutes 0-15, yellow/red cards,
+// home and away points, longest win/draw/loss streaks, penalties, form.
 
-const LEAGUE_MAP = {
-  wc2026:      { id: 1,   season: 2026 },
-  pl:          { id: 39,  season: 2026 },
-  laliga:      { id: 140, season: 2026 },
-  seriea:      { id: 135, season: 2026 },
-  bundesliga:  { id: 78,  season: 2026 },
-  ligue1:      { id: 61,  season: 2026 },
-  ucl:         { id: 2,   season: 2026 },
-  uel:         { id: 3,   season: 2026 },
-  facup:       { id: 45,  season: 2026 },
-  copadelrey:  { id: 143, season: 2026 },
-  uefanationsleague: { id: 5, season: 2026 },
-  // Second-tier leagues — confirmed directly from API dashboard.
-  // Useful for pulling promoted teams' last-season (second-division)
-  // performance data before their top-flight numbers exist.
-  championship: { id: 40,  season: 2026 }, // England
-  ligue2:       { id: 62,  season: 2026 }, // France
-  bundesliga2:  { id: 79,  season: 2026 }, // Germany
-  serieb:       { id: 136, season: 2026 }, // Italy
-  // Bonus, not second-division but confirmed and potentially useful
-  npfl:         { id: 399, season: 2026 }, // Nigeria
-  scotprem:     { id: 179, season: 2026 }, // Scotland
-  segunda:      { id: 141, season: 2026 }, // Spain Segunda División
-  leaguecup:    { id: 48,  season: 2026 }, // EFL Cup (League Cup), England
-  // Additional European leagues whose clubs regularly play Champions
-  // League football — added to fixtures.js and the frontend selector
-  // earlier, but missed here, this file's own separate league map, which
-  // is why "Load Team Stats" failed for every one of them despite the
-  // fixture picker itself working fine. IDs kept identical to fixtures.js
-  // for consistency.
-  primeiraliga: { id: 94,  season: 2026 },
-  eredivisie:   { id: 88,  season: 2026 },
-  belgianpro:   { id: 144, season: 2026 },
-  austrianbl:   { id: 218, season: 2026 },
-  superleaguegr:{ id: 197, season: 2026 },
-  superlig:     { id: 203, season: 2026 },
-  ukraine:      { id: 333, season: 2026 },
-  swisssl:      { id: 207, season: 2026 },
-  czechfl:      { id: 345, season: 2026 },
-  croatiahnl:   { id: 210, season: 2026 },
-  danishsl:     { id: 119, season: 2026 },
-  eliteserien:  { id: 103, season: 2026 },
-  serbiasl:     { id: 286, season: 2026 },
-  saudi:        { id: 307, season: 2026 },
-  mls:          { id: 253, season: 2026 },
-  brasileirao:  { id: 71,  season: 2026 },
-  argentina:    { id: 128, season: 2026 },
+const LEAGUES = {
+  pl:           { id: 39,  season: 2026, label: "Premier League" },
+  championship: { id: 40,  season: 2026, label: "Championship" },
+  laliga:       { id: 140, season: 2026, label: "La Liga" },
+  seriea:       { id: 135, season: 2026, label: "Serie A" },
+  bundesliga:   { id: 78,  season: 2026, label: "Bundesliga" },
+  ligue1:       { id: 61,  season: 2026, label: "Ligue 1" },
+  ucl:          { id: 2,   season: 2026, label: "Champions League" },
+  uel:          { id: 3,   season: 2026, label: "Europa League" },
+  uecl:         { id: 848, season: 2026, label: "Conference League" },
+  scotprem:     { id: 179, season: 2026, label: "Scottish Premiership" },
+  primeiraliga: { id: 94,  season: 2026, label: "Primeira Liga" },
+  eredivisie:   { id: 88,  season: 2026, label: "Eredivisie" },
+  belgianpro:   { id: 144, season: 2026, label: "Belgian Pro League" },
+  superlig:     { id: 203, season: 2026, label: "Super Lig" },
+  superleaguegr:{ id: 197, season: 2026, label: "Super League Greece" },
+  austrianbl:   { id: 218, season: 2026, label: "Austrian Bundesliga" },
+  swisssl:      { id: 207, season: 2026, label: "Swiss Super League" },
+  danishsl:     { id: 119, season: 2026, label: "Danish Superliga" },
+  eliteserien:  { id: 103, season: 2026, label: "Eliteserien", calendar: true }, // Norway plays a calendar-year season
+  czechfl:      { id: 345, season: 2026, label: "Czech First League" },
+  croatiahnl:   { id: 210, season: 2026, label: "Croatian HNL" },
+  serbiasl:     { id: 286, season: 2026, label: "Serbian SuperLiga" },
+  ukraine:      { id: 333, season: 2026, label: "Ukrainian Premier League" },
+  ligue2:       { id: 62,  season: 2026, label: "Ligue 2" },
+  bundesliga2:  { id: 79,  season: 2026, label: "2. Bundesliga" },
+  serieb:       { id: 136, season: 2026, label: "Serie B" },
+  segunda:      { id: 141, season: 2026, label: "Segunda Division" },
+  npfl:         { id: 399, season: 2026, label: "NPFL" },
 };
 
-export default async function handler(req, res) {
-  const { mode, leagueId, teamId, query } = req.query;
+const num = v => (typeof v === "number" ? v : Number(v) || 0);
+const sumBuckets = (obj, keys) => keys.reduce((t, k) => t + num(obj?.[k]?.total), 0);
+
+async function teamsHandler(req, res) {
+  const { leagueId } = req.query;
+  const league = LEAGUES[leagueId];
+  if (!league) return res.status(400).json({ error: `Unknown leagueId: ${leagueId}`, leagues: Object.keys(LEAGUES) });
+
   const apiKey = process.env.API_FOOTBALL_KEY;
+  if (!apiKey) return res.status(500).json({ error: "API_FOOTBALL_KEY not configured" });
 
-  // ── Team name search ──
-  // ── League search (any of API-Football's 1000+ leagues, not just our curated 7) ──
-  // ── Best of Europe: top 2 teams from each of the 5 major leagues, last completed season ──
-  // Retries a fetch once after a short delay if it comes back empty/failed —
-  // handles transient rate-limiting so a single hiccup doesn't silently
-  // drop a team from the results.
-  async function fetchWithRetry(url, headers, validate) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const r = await fetch(url, { headers });
-        const data = await r.json();
-        if (validate(data)) return data;
-      } catch {}
-      if (attempt === 0) await new Promise(res => setTimeout(res, 400));
-    }
-    return null;
-  }
-
-  // ── League-wide totals across the 5 major leagues ──
-  // Goals: true total, summed directly from standings (cheap, 1 call per league)
-  // Assists: NOT a true total (would need scanning every player, ~500+ calls per
-  // league) — instead sums the top 20 assist providers per league, clearly
-  // labeled as such rather than presented as a full league total.
-  // ── Europe's top individual assist providers, combined across the 5 major leagues ──
-  // ── Europe's top individual players, combined across the 5 major leagues ──
-  // stat: assists (default, so the old call still works) | scorers | yellow | red
-  // season: "this" = the current season, anything else = last completed season (the old behaviour)
-  if (mode === "euroassists") {
-    const BIG5 = ["pl", "laliga", "seriea", "bundesliga", "ligue1"];
-    const LEAGUE_LABELS = { pl: "Premier League", laliga: "La Liga", seriea: "Serie A", bundesliga: "Bundesliga", ligue1: "Ligue 1" };
-    const STAT = String(req.query.stat || "assists");
-    const ENDPOINT = { assists: "topassists", scorers: "topscorers", yellow: "topyellowcards", red: "topredcards" }[STAT];
-    if (!ENDPOINT) return res.status(400).json({ players: [], error: "Unknown stat" });
-    const thisSeason = req.query.season === "this";
-    try {
-      const allPlayers = [];
-      const failed = [];
-      let seasonUsed = null;
-
-      for (const leagueKey of BIG5) {
-        const league = LEAGUE_MAP[leagueKey];
-        const season = thisSeason ? league.season : league.season - 1;
-        seasonUsed = season;
-        let got = false;
-
-        for (let attempt = 0; attempt < 2 && !got; attempt++) {
-          try {
-            const r = await fetch(`https://v3.football.api-sports.io/players/${ENDPOINT}?league=${league.id}&season=${season}`, {
-              headers: { "x-apisports-key": apiKey }
-            });
-            const data = await r.json();
-            const players = data.response || [];
-            if (players.length > 0) {
-              got = true;
-              players.forEach(p => {
-                const st = p.statistics?.[0] || {};
-                const yellow = (st.cards?.yellow || 0) + (st.cards?.yellowred || 0);
-                allPlayers.push({
-                  name: p.player?.name,
-                  photo: p.player?.photo,
-                  nationality: p.player?.nationality,
-                  team: st.team?.name,
-                  teamLogo: st.team?.logo,
-                  league: leagueKey,
-                  leagueLabel: LEAGUE_LABELS[leagueKey],
-                  assists: st.goals?.assists || 0,
-                  goals: st.goals?.total || 0,
-                  yellow: st.cards?.yellow || 0,
-                  red: st.cards?.red || 0,
-                  appearances: st.games?.appearences,
-                  minutes: st.games?.minutes,
-                });
-              });
-            } else if (attempt === 0) {
-              await new Promise(res => setTimeout(res, 500));
-            }
-          } catch {}
-        }
-        if (!got) failed.push(LEAGUE_LABELS[leagueKey]);
-      }
-
-      const key = { assists: "assists", scorers: "goals", yellow: "yellow", red: "red" }[STAT];
-      // Ties: for cards, the other card colour breaks it; otherwise fewer appearances first (better rate).
-      const sorted = allPlayers
-        .sort((a, b) => (b[key] || 0) - (a[key] || 0)
-          || (STAT === "yellow" ? (b.red || 0) - (a.red || 0) : STAT === "red" ? (b.yellow || 0) - (a.yellow || 0) : 0)
-          || ((a.appearances || 999) - (b.appearances || 999)))
-        .slice(0, 10);
-      if (sorted.length && !failed.length) res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=3600");
-      return res.status(200).json({ players: sorted, stat: STAT, season: seasonUsed, failed });
-    } catch (err) {
-      return res.status(200).json({ players: [], error: err.message });
-    }
-  }
-
-  if (mode === "leaguetotals") {
-    const BIG5 = ["pl", "laliga", "seriea", "bundesliga", "ligue1"];
-    const LEAGUE_LABELS = { pl: "Premier League", laliga: "La Liga", seriea: "Serie A", bundesliga: "Bundesliga", ligue1: "Ligue 1" };
-    try {
-      const results = [];
-
-      for (const leagueKey of BIG5) {
-        const league = LEAGUE_MAP[leagueKey];
-        const lastSeason = league.season - 1;
-
-        // Total goals — sum every team's goalsFor from standings
-        let totalGoals = null;
-        for (let attempt = 0; attempt < 2 && totalGoals === null; attempt++) {
-          try {
-            const standingsR = await fetch(`https://v3.football.api-sports.io/standings?league=${league.id}&season=${lastSeason}`, {
-              headers: { "x-apisports-key": apiKey }
-            });
-            const standingsData = await standingsR.json();
-            const table = standingsData.response?.[0]?.league?.standings?.[0] || [];
-            if (table.length > 0) {
-              totalGoals = table.reduce((sum, row) => sum + (row.all?.goals?.for || 0), 0);
-            } else if (attempt === 0) {
-              await new Promise(res => setTimeout(res, 500));
-            }
-          } catch {}
-        }
-
-        // Top 20 assist providers combined — not a true league total
-        let top20Assists = null;
-        let assistsPlayerCount = 0;
-        for (let attempt = 0; attempt < 2 && assistsPlayerCount === 0; attempt++) {
-          try {
-            const assistsR = await fetch(`https://v3.football.api-sports.io/players/topassists?league=${league.id}&season=${lastSeason}`, {
-              headers: { "x-apisports-key": apiKey }
-            });
-            const assistsData = await assistsR.json();
-            const players = assistsData.response || [];
-            if (players.length > 0) {
-              assistsPlayerCount = players.length;
-              top20Assists = players.reduce((sum, p) => sum + (p.statistics?.[0]?.goals?.assists || 0), 0);
-            } else if (attempt === 0) {
-              await new Promise(res => setTimeout(res, 500));
-            }
-          } catch {}
-        }
-
-        results.push({
-          league: leagueKey,
-          leagueLabel: LEAGUE_LABELS[leagueKey],
-          season: lastSeason,
-          totalGoals,
-          top20Assists,
-          assistsPlayerCount,
-        });
-      }
-
-      return res.status(200).json({ leagues: results });
-    } catch (err) {
-      return res.status(200).json({ leagues: [], error: err.message });
-    }
-  }
-
-  if (mode === "eurotop10") {
-    const BIG5 = ["pl", "laliga", "seriea", "bundesliga", "ligue1"];
-    const debugInfo = [];
-    try {
-      const teams = [];
-
-      for (const leagueKey of BIG5) {
-        const league = LEAGUE_MAP[leagueKey];
-        // Use last completed season (LEAGUE_MAP holds the upcoming season)
-        const lastSeason = league.season - 1;
-
-        const standingsData = await fetchWithRetry(
-          `https://v3.football.api-sports.io/standings?league=${league.id}&season=${lastSeason}`,
-          { "x-apisports-key": apiKey },
-          (d) => d.response?.[0]?.league?.standings?.[0]?.length > 0
-        ) || {};
-        const table = standingsData.response?.[0]?.league?.standings?.[0] || [];
-        const top2 = table.slice(0, 2);
-
-        let addedForThisLeague = 0;
-
-        for (const row of top2) {
-          const teamId = row.team?.id;
-          const statsData = await fetchWithRetry(
-            `https://v3.football.api-sports.io/teams/statistics?league=${league.id}&season=${lastSeason}&team=${teamId}`,
-            { "x-apisports-key": apiKey },
-            (d) => !!d.response
-          );
-          const s = statsData?.response;
-          if (!s) continue;
-
-          teams.push({
-            team: s.team?.name,
-            logo: s.team?.logo,
-            league: leagueKey,
-            leagueLabel: { pl: "Premier League", laliga: "La Liga", seriea: "Serie A", bundesliga: "Bundesliga", ligue1: "Ligue 1" }[leagueKey],
-            position: row.rank,
-            season: lastSeason,
-            played: s.fixtures?.played?.total,
-            wins: s.fixtures?.wins?.total,
-            goalsFor: s.goals?.for?.total?.total,
-            goalsAgainst: s.goals?.against?.total?.total,
-            cleanSheets: s.clean_sheet?.total,
-          });
-          addedForThisLeague++;
-        }
-
-        debugInfo.push({
-          leagueKey,
-          lastSeasonQueried: lastSeason,
-          standingsGroupsFound: standingsData.response?.[0]?.league?.standings?.length || 0,
-          tableRowsFound: table.length,
-          teamsAdded: addedForThisLeague,
-          standingsApiError: standingsData.errors && Object.keys(standingsData.errors).length ? standingsData.errors : null,
-        });
-      }
-
-      if (req.query.debug === "true") {
-        return res.status(200).json({ debug: true, debugInfo, teamCount: teams.length });
-      }
-
-      return res.status(200).json({ teams, complete: teams.length === 10 });
-    } catch (err) {
-      return res.status(200).json({ teams: [], error: err.message });
-    }
-  }
-
-  // ── Full league table/standings ──
-  if (mode === "standings") {
-    if (!leagueId) return res.status(400).json({ error: "leagueId required" });
-    const league = LEAGUE_MAP[leagueId];
-    if (!league) return res.status(400).json({ error: "Unknown league" });
-    try {
-      const r = await fetch(`https://v3.football.api-sports.io/standings?league=${league.id}&season=${league.season}`, {
-        headers: { "x-apisports-key": apiKey }
-      });
-      const data = await r.json();
-      const table = data.response?.[0]?.league?.standings?.[0] || [];
-      if (!table.length) return res.status(200).json({ available: false });
-      const rows = table.map(row => ({
-        position: row.rank,
-        team: row.team?.name,
-        logo: row.team?.logo,
-        played: row.all?.played,
-        won: row.all?.win,
-        drawn: row.all?.draw,
-        lost: row.all?.lose,
-        goalsFor: row.all?.goals?.for,
-        goalsAgainst: row.all?.goals?.against,
-        goalDiff: row.goalsDiff,
-        points: row.points,
-        form: row.form,
-      }));
-      return res.status(200).json({ available: true, rows });
-    } catch (err) {
-      return res.status(200).json({ available: false, error: err.message });
-    }
-  }
-
-  if (mode === "leaguesearch") {
-    if (!query || query.length < 3) return res.status(200).json({ leagues: [] });
-    try {
-      const r = await fetch(`https://v3.football.api-sports.io/leagues?search=${encodeURIComponent(query)}`, {
-        headers: { "x-apisports-key": apiKey }
-      });
-      const data = await r.json();
-      const leagues = (data.response || []).slice(0, 10).map(l => {
-        const seasons = l.seasons || [];
-        const current = seasons.find(s => s.current) || seasons[seasons.length - 1];
-        return {
-          id: l.league?.id,
-          name: l.league?.name,
-          logo: l.league?.logo,
-          country: l.country?.name,
-          countryFlag: l.country?.flag,
-          type: l.league?.type,
-          currentSeason: current?.year || null,
-        };
-      });
-      return res.status(200).json({ leagues });
-    } catch (err) {
-      return res.status(200).json({ leagues: [], error: err.message });
-    }
-  }
-
-  if (mode === "teamsearch") {
-    if (!query || query.length < 3) return res.status(200).json({ teams: [] });
-    try {
-      const r = await fetch(`https://v3.football.api-sports.io/teams?search=${encodeURIComponent(query)}`, {
-        headers: { "x-apisports-key": apiKey }
-      });
-      const data = await r.json();
-
-      if (req.query.debug === "true") {
-        return res.status(200).json({
-          debug: true,
-          rawResponseCount: data.response?.length || 0,
-          apiErrors: data.errors,
-          rawResponse: data.response,
-        });
-      }
-
-      // API-Football's search matches on country name too, so searching "Norway"
-      // returns 300+ Norwegian clubs alongside the actual Norway national team.
-      // Sort so exact name matches (especially national teams) come first,
-      // otherwise the national team gets buried past our result limit.
-      const q = query.toLowerCase();
-      const sorted = [...(data.response || [])].sort((a, b) => {
-        const aExact = a.team?.name?.toLowerCase() === q;
-        const bExact = b.team?.name?.toLowerCase() === q;
-        if (aExact !== bExact) return aExact ? -1 : 1;
-        if (a.team?.national !== b.team?.national) return a.team?.national ? -1 : 1;
-        return 0;
-      });
-
-      const teams = sorted.slice(0, 8).map(t => ({
-        id: t.team?.id,
-        name: t.team?.name,
-        logo: t.team?.logo,
-        country: t.team?.country,
-      }));
-      return res.status(200).json({ teams });
-    } catch (err) {
-      return res.status(200).json({ teams: [], error: err.message });
-    }
-  }
-
-  // ── Season league ratings for a whole squad (for the Combined XI card) ──
-  // leagueId is one of our league keys; season comes from that league's entry.
-  if (mode === "squadratings") {
-    const lg = LEAGUE_MAP[leagueId];
-    if (!teamId || !lg) return res.status(400).json({ error: "teamId and a valid leagueId required" });
-    try {
-      const season = req.query.season || lg.season;
-      const out = [];
-      let teamInfo = null;
-      for (let page = 1; page <= 4; page++) {
-        const r = await fetch(`https://v3.football.api-sports.io/players?team=${teamId}&league=${lg.id}&season=${season}&page=${page}`, {
-          headers: { "x-apisports-key": apiKey }
-        });
-        const d = await r.json();
-        for (const row of d.response || []) {
-          const st = (row.statistics || []).find(x => x.league?.id === lg.id) || row.statistics?.[0];
-          if (!st) continue;
-          teamInfo = teamInfo || st.team;
-          out.push({
-            id: row.player?.id, name: row.player?.name, photo: row.player?.photo,
-            position: st.games?.position,
-            rating: st.games?.rating ? parseFloat(st.games.rating) : null,
-            apps: st.games?.appearences || 0, minutes: st.games?.minutes || 0,
-            goals: st.goals?.total || 0, assists: st.goals?.assists || 0,
-          });
-        }
-        if (!d.paging || page >= (d.paging.total || 1)) break;
-      }
-      // Players with no league stats yet (injured, new, barely used) are missing from the list above,
-      // so add them from the full squad. They come through with no rating and can be rated by hand.
-      try {
-        const sr = await fetch(`https://v3.football.api-sports.io/players/squads?team=${teamId}`, { headers: { "x-apisports-key": apiKey } });
-        const squad = ((await sr.json()).response || [])[0];
-        const have = new Set(out.map(x => String(x.id)));
-        for (const q of squad?.players || []) {
-          if (have.has(String(q.id))) continue;
-          out.push({ id: q.id, name: q.name, photo: q.photo, position: q.position, rating: null, apps: 0, minutes: 0, goals: 0, assists: 0, noStats: true });
-        }
-        if (!teamInfo && squad?.team) teamInfo = squad.team;
-      } catch {}
-      // Usual side of the pitch for each player, from the last few starting line-ups.
-      // The lineup grid is "line:column", column running left to right, so a player's column
-      // within his line (0 = far left, 1 = far right) shows which flank he plays.
-      try {
-        const fr = await fetch(`https://v3.football.api-sports.io/fixtures?team=${teamId}&league=${lg.id}&season=${season}&last=6`, { headers: { "x-apisports-key": apiKey } });
-        const fids = ((await fr.json()).response || []).map(f => f.fixture?.id).filter(Boolean);
-        const lineups = await Promise.all(fids.map(id =>
-          fetch(`https://v3.football.api-sports.io/fixtures/lineups?fixture=${id}`, { headers: { "x-apisports-key": apiKey } })
-            .then(r => r.json()).then(d => (d.response || []).find(t => String(t.team?.id) === String(teamId))).catch(() => null)));
-        const agg = {};
-        for (const lu of lineups) {
-          const xi = lu?.startXI || [];
-          const sizes = {};
-          xi.forEach(x => { const [l] = String(x.player?.grid || "").split(":"); if (l) sizes[l] = (sizes[l] || 0) + 1; });
-          xi.forEach(x => {
-            const [l, c] = String(x.player?.grid || "").split(":").map(Number);
-            if (!l || !c || !sizes[l]) return;
-            const side = sizes[l] > 1 ? (c - 1) / (sizes[l] - 1) : 0.5;
-            const g = (agg[x.player.id] = agg[x.player.id] || { sum: 0, n: 0 });
-            g.sum += side; g.n++;
-          });
-        }
-        out.forEach(p => { const g = agg[p.id]; if (g) { p.side = Math.round((g.sum / g.n) * 100) / 100; p.starts = g.n; } });
-      } catch {}
-      return res.status(200).json({ players: out, team: teamInfo, season });
-    } catch (err) {
-      return res.status(200).json({ players: [], error: err.message });
-    }
-  }
-
-  // ── Team squad (full roster, any team worldwide, no league needed) ──
-  if (mode === "teamsquad") {
-    const { teamId } = req.query;
-    if (!teamId) return res.status(400).json({ error: "teamId required" });
-    try {
-      const r = await fetch(`https://v3.football.api-sports.io/players/squads?team=${teamId}`, {
-        headers: { "x-apisports-key": apiKey }
-      });
-      const data = await r.json();
-      const squad = data.response?.[0];
-      if (!squad) return res.status(200).json({ players: [] });
-      const players = (squad.players || []).map(p => ({
-        id: p.id,
-        name: p.name,
-        photo: p.photo,
-        position: p.position,
-        number: p.number,
-        age: p.age,
-      }));
-      return res.status(200).json({ players, team: squad.team });
-    } catch (err) {
-      return res.status(200).json({ players: [], error: err.message });
-    }
-  }
-
-  // ── Player season stats (aggregated across all competitions) ──
-  if (mode === "playerseason") {
-    const { playerId, season, teamId } = req.query;
-    if (!playerId || !season) return res.status(400).json({ error: "playerId and season required" });
-    try {
-      const fetchSeason = async (s) => {
-        const r = await fetch(`https://v3.football.api-sports.io/players?id=${playerId}&season=${s}`, {
-          headers: { "x-apisports-key": apiKey }
-        });
-        const data = await r.json();
-        return data.response?.[0] || null;
-      };
-
-      // Builds the same deduped, team-filtered stats array we ultimately need —
-      // used for both the requested season and, if empty, the fallback season,
-      // so the emptiness check genuinely matches what the response will contain.
-      const buildStatsArr = (entry) => {
-        if (!entry) return [];
-        const rawStats = entry.statistics || [];
-        const validStats = rawStats.filter(s => s.league?.id != null);
-        const seen = new Set();
-        let arr = validStats.filter(s => {
-          const key = `${s.team?.id}-${s.league?.id}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-        if (teamId) arr = arr.filter(s => String(s.team?.id) === String(teamId));
-        return arr;
-      };
-
-      let seasonUsed = parseInt(season);
-      let entry = await fetchSeason(seasonUsed);
-      let statsArr = buildStatsArr(entry);
-
-      // If the team-filtered stats are genuinely empty — the real check that
-      // matters, not just "does the player have any 2026 record at all" —
-      // fall back to the previous season. Common right after a transfer,
-      // since a player has no appearances logged yet for their new club
-      // this season. The fallback intentionally does NOT re-apply the
-      // teamId filter, since a transferred player's most recent real stats
-      // are from their old club — filtering by the new team's ID there
-      // would just wipe the data out again, defeating the fallback's purpose.
-      if (!statsArr.length && !isNaN(seasonUsed)) {
-        const prevSeason = seasonUsed - 1;
-        const prevEntry = await fetchSeason(prevSeason);
-        const prevStatsArrUnfiltered = buildStatsArrNoTeamFilter(prevEntry);
-        if (prevStatsArrUnfiltered.length) {
-          entry = prevEntry;
-          seasonUsed = prevSeason;
-          statsArr = prevStatsArrUnfiltered;
-        }
-      }
-
-      // Same dedup logic as buildStatsArr, but intentionally skips the
-      // teamId filter — only used for the fallback season specifically.
-      function buildStatsArrNoTeamFilter(entry) {
-        if (!entry) return [];
-        const rawStats = entry.statistics || [];
-        const validStats = rawStats.filter(s => s.league?.id != null);
-        const seen = new Set();
-        return validStats.filter(s => {
-          const key = `${s.team?.id}-${s.league?.id}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-      }
-
-      if (!entry || !statsArr.length) return res.status(200).json({ available: false });
-
-      // If a specific competition is requested (e.g. World Cup only), restrict further —
-      // excludes friendlies/other competitions the team played in the same calendar year
-      const { onlyLeagueId } = req.query;
-      if (onlyLeagueId) {
-        statsArr = statsArr.filter(s => String(s.league?.id) === String(onlyLeagueId));
-      }
-
-      // Debug mode — see exactly what's being summed, per competition
-      if (req.query.debug === "true") {
-        return res.status(200).json({
-          debug: true,
-          requestedSeason: parseInt(season),
-          seasonUsed,
-          usedFallback: seasonUsed !== parseInt(season),
-          afterTeamFilterCount: statsArr.length,
-          entries: statsArr.map(s => ({
-            team: s.team?.name,
-            teamId: s.team?.id,
-            league: s.league?.name,
-            leagueId: s.league?.id,
-            season: s.league?.season,
-            appearances: s.games?.appearences,
-            goals: s.goals?.total,
-            assists: s.goals?.assists,
-            // Richer stats added alongside goals/assists, so the raw
-            // per-competition breakdown supports "beyond the scoresheet"
-            // comparisons, not just goals and assists.
-            tackles: s.tackles?.total,
-            interceptions: s.tackles?.interceptions,
-            duelsWon: s.duels?.won,
-            keyPasses: s.passes?.key,
-            passAccuracy: s.passes?.accuracy,
-            rating: s.games?.rating,
-            // Added so goalkeeper stats can actually be diagnosed — every
-            // other field here (tackles, key passes, duels) is near-
-            // meaningless for a keeper, which made their stats look broken
-            // when really the two fields that matter for their role just
-            // weren't visible in this debug view at all.
-            saves: s.goals?.saves,
-            goalsConceded: s.goals?.conceded,
-          })),
-        });
-      }
-
-      const sum = (path) => statsArr.reduce((acc, s) => {
-        const val = path.split(".").reduce((o, k) => o?.[k], s);
-        return acc + (parseFloat(val) || 0);
-      }, 0);
-      const ratingsAvg = () => {
-        const ratings = statsArr.map(s => parseFloat(s.games?.rating)).filter(r => !isNaN(r));
-        return ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length) : null;
-      };
-      const passAccuracyAvg = () => {
-        const accs = statsArr.map(s => parseFloat(s.passes?.accuracy)).filter(a => !isNaN(a));
-        return accs.length ? Math.round(accs.reduce((a, b) => a + b, 0) / accs.length) : null;
-      };
-
-      return res.status(200).json({
-        available: true,
-        seasonUsed,
-        id: entry.player?.id,
-        name: entry.player?.name,
-        photo: entry.player?.photo,
-        nationality: entry.player?.nationality,
-        team: statsArr[0]?.team?.name,
-        teamLogo: statsArr[0]?.team?.logo,
-        position: statsArr[0]?.games?.position,
-        goals: sum("goals.total"),
-        assists: sum("goals.assists"),
-        rating: ratingsAvg(),
-        appearances: sum("games.appearences"),
-        minutes: sum("games.minutes"),
-        shots: sum("shots.total"),
-        shotsOnTarget: sum("shots.on"),
-        keyPasses: sum("passes.key"),
-        passAccuracy: passAccuracyAvg(),
-        dribbles: sum("dribbles.success"),
-        tackles: sum("tackles.total"),
-        interceptions: sum("tackles.interceptions"),
-        duelsWon: sum("duels.won"),
-        yellowCards: sum("cards.yellow"),
-        redCards: sum("cards.red"),
-        // Added for goalkeeper comparisons specifically — API-Football
-        // nests these oddly under "goals" even though they're clearly
-        // goalkeeping stats, not scoring ones. Not independently verified
-        // this session; worth confirming the field paths return real
-        // numbers once deployed, same caution as the new league IDs.
-        saves: sum("goals.saves"),
-        goalsConceded: sum("goals.conceded"),
-        competitions: statsArr.length,
-      });
-    } catch (err) {
-      return res.status(200).json({ available: false, error: err.message });
-    }
-  }
-
-  // ── Player name search ──
-  if (mode === "playersearch") {
-    if (!query || query.length < 3) return res.status(200).json({ players: [] });
-    const { season: seasonParam, teamId: searchTeamId } = req.query;
-    let apiUrl;
-    if (searchTeamId) {
-      // Team-scoped search — API-Football requires either league or team
-      // alongside the search param, it genuinely rejects a bare name search
-      // with no scope at all ("The League or Team field is required with
-      // the Search field"). This is also more precise than league-scoped
-      // search, since it only returns players from this exact team.
-      const season = seasonParam || 2026;
-      apiUrl = `https://v3.football.api-sports.io/players?search=${encodeURIComponent(query)}&team=${searchTeamId}&season=${season}`;
-    } else if (leagueId) {
-      // Scoped search within one of our curated leagues
-      const league = LEAGUE_MAP[leagueId];
-      if (!league) return res.status(400).json({ error: "Unknown league" });
-      apiUrl = `https://v3.football.api-sports.io/players?search=${encodeURIComponent(query)}&league=${league.id}&season=${league.season}`;
-    } else {
-      // Global search across ALL competitions API-Football covers — just
-      // name + season. This branch previously defaulted to a stale 2025
-      // season while the other two branches correctly used 2026 — for a
-      // genuinely global, unscoped search (used by the Transfer Alerts
-      // tool, since a transfer can involve a club from any league), a
-      // wrong season here meant it was quietly searching last season's
-      // player data and often coming back empty for anyone whose season
-      // records hadn't carried over the way the scoped branches expect.
-      const season = seasonParam || 2026;
-      apiUrl = `https://v3.football.api-sports.io/players?search=${encodeURIComponent(query)}&season=${season}`;
-    }
-    try {
-      let r = await fetch(apiUrl, {
-        headers: { "x-apisports-key": apiKey }
-      });
-      let data = await r.json();
-      let usedFallback = false;
-
-      // If the league-scoped OR team-scoped search comes back empty, the new
-      // season likely doesn't have this player's stats recorded yet (API-
-      // Football only returns a player once they have a real match appearance
-      // logged for that season) — automatically retry with the previous
-      // season. Once the new season's data exists, this naturally stops
-      // triggering.
-      if (leagueId && (!data.response || data.response.length === 0)) {
-        const league = LEAGUE_MAP[leagueId];
-        const prevUrl = `https://v3.football.api-sports.io/players?search=${encodeURIComponent(query)}&league=${league.id}&season=${league.season - 1}`;
-        r = await fetch(prevUrl, { headers: { "x-apisports-key": apiKey } });
-        data = await r.json();
-        usedFallback = true;
-      } else if (searchTeamId && (!data.response || data.response.length === 0)) {
-        const season = parseInt(seasonParam || 2026);
-        const prevUrl = `https://v3.football.api-sports.io/players?search=${encodeURIComponent(query)}&team=${searchTeamId}&season=${season - 1}`;
-        r = await fetch(prevUrl, { headers: { "x-apisports-key": apiKey } });
-        data = await r.json();
-        usedFallback = true;
-      } else if (!leagueId && !searchTeamId && (!data.response || data.response.length === 0)) {
-        // Same fallback for the global (unscoped) branch, which previously
-        // had none at all — a completely empty result here used to just be
-        // a dead end for the caller, with no retry against last season's
-        // data the way both scoped branches already got.
-        const season = parseInt(seasonParam || 2026);
-        const prevUrl = `https://v3.football.api-sports.io/players?search=${encodeURIComponent(query)}&season=${season - 1}`;
-        r = await fetch(prevUrl, { headers: { "x-apisports-key": apiKey } });
-        data = await r.json();
-        usedFallback = true;
-      }
-
-      if (req.query.debug === "true") {
-        return res.status(200).json({ debug: true, apiUrl, usedFallback, finalResponseCount: data.response?.length || 0, apiErrors: data.errors, rawResponse: data.response?.slice(0, 3) });
-      }
-
-      const players = (data.response || []).slice(0, 8).map(p => ({
-        id: p.player?.id,
-        name: p.player?.name,
-        photo: p.player?.photo,
-        nationality: p.player?.nationality,
-        team: p.statistics?.[0]?.team?.name,
-        teamLogo: p.statistics?.[0]?.team?.logo,
-        position: p.statistics?.[0]?.games?.position,
-        goals: p.statistics?.[0]?.goals?.total || 0,
-        assists: p.statistics?.[0]?.goals?.assists || 0,
-        rating: p.statistics?.[0]?.games?.rating,
-        appearances: p.statistics?.[0]?.games?.appearences || 0,
-        minutes: p.statistics?.[0]?.games?.minutes || 0,
-        shots: p.statistics?.[0]?.shots?.total || 0,
-        shotsOnTarget: p.statistics?.[0]?.shots?.on || 0,
-        keyPasses: p.statistics?.[0]?.passes?.key || 0,
-        passAccuracy: p.statistics?.[0]?.passes?.accuracy,
-        dribbles: p.statistics?.[0]?.dribbles?.success || 0,
-        tackles: p.statistics?.[0]?.tackles?.total || 0,
-        duelsWon: p.statistics?.[0]?.duels?.won || 0,
-        yellowCards: p.statistics?.[0]?.cards?.yellow || 0,
-        redCards: p.statistics?.[0]?.cards?.red || 0,
-      }));
-      return res.status(200).json({ players });
-    } catch (err) {
-      return res.status(200).json({ players: [], error: err.message });
-    }
-  }
-
-  // ── Team shots: the team statistics endpoint has no shots, so they are added up from each match. ──
-  // Step 1: ?mode=teamshots&leagueId=pl&teamId=33&season=2026            -> the team's finished match ids (1 request)
-  // Step 2: ?mode=teamshots&leagueId=pl&teamId=33&ids=1,2,3 (max 12)     -> shots for and against in those matches (1 request each)
-  // ── Last N finished matches for one team, for the Form card ──
-  // Optional leagueId limits it to that competition; without it every competition counts.
-  // Always returns goals for and against; match statistics (shots, possession, corners, xG) come from one extra request per match.
-  // ── Best XI pool: the top rated players of one league, by position (for the League, Europe and World XI cards) ──
-  // One league per call so each call stays well inside the function time limit; the card calls it once per league.
-  // ── Europe table: one league's standings, flattened so the client can rank every league's clubs by points per game ──
-  // One league per call (the client loops over the leagues), so a single call stays well inside the function time limit.
-  if (mode === "europetable") {
-    const lg = LEAGUE_MAP[leagueId];
-    if (!lg) return res.status(400).json({ error: "Unknown league" });
-    try {
-      const d = await fetchWithRetry(
-        `https://v3.football.api-sports.io/standings?league=${lg.id}&season=${lg.season}`,
-        { "x-apisports-key": apiKey },
-        (x) => x.response?.[0]?.league?.standings?.length > 0
-      );
-      const groups = d?.response?.[0]?.league?.standings || [];
-      const byId = new Map();
-      for (const g of groups) for (const row of g) {
-        const id = row.team?.id;
-        if (!id) continue;
-        const played = row.all?.played || 0;
-        const prev = byId.get(id);
-        if (prev && prev.played >= played) continue; // split leagues list a club in two groups: keep the later one
-        byId.set(id, { id, name: row.team?.name, logo: row.team?.logo, played, points: row.points || 0, won: row.all?.win || 0, drawn: row.all?.draw || 0, lost: row.all?.lose || 0, gf: row.all?.goals?.for || 0, ga: row.all?.goals?.against || 0 });
-      }
-      res.setHeader("Cache-Control", "s-maxage=900, stale-while-revalidate");
-      return res.status(200).json({ available: byId.size > 0, season: lg.season, leagueLogo: d?.response?.[0]?.league?.logo || null, rows: [...byId.values()] });
-    } catch (err) {
-      return res.status(200).json({ available: false, error: err.message });
-    }
-  }
-
-  if (mode === "bestxi") {
-    const lg = LEAGUE_MAP[leagueId];
-    if (!lg) return res.status(400).json({ error: "Unknown leagueId" });
-    try {
-      const season = req.query.season || lg.season;
-      const floor = Math.max(0, parseInt(req.query.minMinutes) || 300);
-      const H = { "x-apisports-key": apiKey };
-      const getPage = (p) => fetchWithRetry(`https://v3.football.api-sports.io/players?league=${lg.id}&season=${season}&page=${p}`, H, d => Array.isArray(d?.response));
-      const first = await getPage(1);
-      if (!first) return res.status(200).json({ players: [], error: "API did not respond" });
-      const total = Math.min(first.paging?.total || 1, 45);
-      const pages = [first];
-      for (let p = 2; p <= total; p += 6) {
-        const batch = [];
-        for (let q = p; q < Math.min(p + 6, total + 1); q++) batch.push(getPage(q));
-        pages.push(...(await Promise.all(batch)));
-      }
-      const players = [];
-      let leagueLogo = null;
-      for (const pg of pages) {
-        for (const row of pg?.response || []) {
-          const sts = (row.statistics || []).filter(x => x.league?.id === lg.id && x.games?.rating);
-          if (!sts.length) continue;
-          const st = sts.sort((a, b) => (b.games?.minutes || 0) - (a.games?.minutes || 0))[0];
-          const minutes = sts.reduce((a, x) => a + (x.games?.minutes || 0), 0);
-          if (minutes < floor) continue;
-          leagueLogo = leagueLogo || st.league?.logo;
-          players.push({
-            id: row.player?.id, name: row.player?.name, photo: row.player?.photo,
-            position: st.games?.position, rating: parseFloat(st.games.rating), minutes,
-            goals: st.goals?.total || 0, assists: st.goals?.assists || 0,
-            team: { id: st.team?.id, name: st.team?.name, logo: st.team?.logo },
-          });
-        }
-      }
-      const cap = { Goalkeeper: 10, Defender: 20, Midfielder: 20, Attacker: 20 };
-      const out = [];
-      for (const pos of Object.keys(cap)) out.push(...players.filter(x => x.position === pos).sort((a, b) => b.rating - a.rating).slice(0, cap[pos]));
-      const missing = pages.filter(x => !x).length;
-      res.setHeader("Cache-Control", "s-maxage=21600, stale-while-revalidate=3600");
-      return res.status(200).json({ players: out, season, leagueLogo, missingPages: missing });
-    } catch (err) {
-      return res.status(200).json({ players: [], error: err.message });
-    }
-  }
-
-  // ── Season compare: one team's numbers vs last season at the same point (for the "Season compare" card) ──
-  // Built from the fixture list alone (1 call per season, 2 in total), so any league with fixtures works.
-  // Each team's first N finished matches are counted, so "after 15 matches" means the same thing in both seasons.
-  if (mode === "seasoncompare") {
-    const lg = LEAGUE_MAP[leagueId];
-    if (!lg) return res.status(400).json({ error: "Unknown leagueId" });
-    try {
-      const H = { "x-apisports-key": apiKey };
-      const getSeason = async (season) => {
-        const d = await fetchWithRetry(`https://v3.football.api-sports.io/fixtures?league=${lg.id}&season=${season}`, H, d => Array.isArray(d?.response));
-        return d?.response || null;
-      };
-      const [curFx, prevFx] = await Promise.all([getSeason(lg.season), getSeason(lg.season - 1)]);
-      if (!curFx) return res.status(200).json({ error: "API did not respond" });
-      const DONE = ["FT", "AET", "PEN"];
-      const build = (fx) => {
-        const teams = {};
-        (fx || []).filter(f => DONE.includes(f.fixture?.status?.short) && f.goals?.home != null && f.goals?.away != null)
-          .sort((a, b) => new Date(a.fixture.date) - new Date(b.fixture.date))
-          .forEach(f => {
-            [["home", "away"], ["away", "home"]].forEach(([me, op]) => {
-              const t = f.teams[me];
-              if (!t?.id) return;
-              const e = teams[t.id] || (teams[t.id] = { id: t.id, name: t.name, logo: t.logo, m: [] });
-              e.m.push({ home: me === "home", gf: f.goals[me], ga: f.goals[op] });
-            });
-          });
-        return teams;
-      };
-      const cur = build(curFx), prev = build(prevFx);
-      const maxPlayed = Math.max(0, ...Object.values(cur).map(t => t.m.length));
-      const n = Math.max(1, Math.min(parseInt(req.query.n) || maxPlayed || 1, 60));
-      const stats = (list) => {
-        const s = { p: list.length, points: 0, wins: 0, draws: 0, losses: 0, goalsfor: 0, goalsagainst: 0, cleansheets: 0, fts: 0, btts: 0, over25: 0, homepts: 0, awaypts: 0 };
-        list.forEach(x => {
-          const pts = x.gf > x.ga ? 3 : x.gf === x.ga ? 1 : 0;
-          s.points += pts; if (x.home) s.homepts += pts; else s.awaypts += pts;
-          if (pts === 3) s.wins++; else if (pts === 1) s.draws++; else s.losses++;
-          s.goalsfor += x.gf; s.goalsagainst += x.ga;
-          if (x.ga === 0) s.cleansheets++;
-          if (x.gf === 0) s.fts++;
-          if (x.gf > 0 && x.ga > 0) s.btts++;
-          if (x.gf + x.ga > 2.5) s.over25++;
-        });
-        s.goaldiff = s.goalsfor - s.goalsagainst;
-        return s;
-      };
-      const rows = (src) => Object.values(src).map(t => ({ id: t.id, name: t.name, logo: t.logo, ...stats(t.m.slice(0, n)) }));
-      res.setHeader("Cache-Control", "s-maxage=1800, stale-while-revalidate=600");
-      return res.status(200).json({ n, season: lg.season, cur: rows(cur), prev: prevFx ? rows(prev) : [], prevMissing: !prevFx });
-    } catch (err) {
-      return res.status(200).json({ error: err.message });
-    }
-  }
-
-  if (mode === "teamform") {
-    if (!teamId) return res.status(400).json({ error: "teamId required" });
-    const hdr = { "x-apisports-key": apiKey };
-    const getJson = async path => {
-      const r = await fetch(`https://v3.football.api-sports.io/${path}`, { headers: hdr });
-      if (!r.ok) throw new Error(`API-Football ${r.status}`);
-      const d = await r.json();
-      const errs = Array.isArray(d.errors) ? d.errors.length : Object.keys(d.errors || {}).length;
-      if (errs > 0) throw new Error(`API-Football: ${JSON.stringify(d.errors)}`);
-      return d.response || [];
-    };
-    try {
-      const n = Math.min(Math.max(parseInt(req.query.n, 10) || 5, 1), 10);
-      const lg = LEAGUE_MAP[leagueId];
-      let path = `fixtures?team=${teamId}&last=${n}`;
-      if (lg) path += `&league=${lg.id}&season=${lg.season}`;
-      const raw = await getJson(path);
-      const done = raw
-        .filter(f => ["FT", "AET", "PEN"].includes(f.fixture?.status?.short) && f.goals?.home != null && f.goals?.away != null)
-        .sort((a, b) => new Date(a.fixture.date) - new Date(b.fixture.date))
-        .slice(-n);
-      let team = null;
-      const matches = done.map(f => {
-        const isHome = String(f.teams?.home?.id) === String(teamId);
-        const mine = isHome ? f.teams.home : f.teams.away;
-        const opp = isHome ? f.teams.away : f.teams.home;
-        team = team || { id: mine?.id, name: mine?.name, logo: mine?.logo };
-        const gf = isHome ? f.goals.home : f.goals.away;
-        const ga = isHome ? f.goals.away : f.goals.home;
-        return {
-          id: f.fixture?.id, date: f.fixture?.date, comp: f.league?.name, home: isHome,
-          opp: { id: opp?.id, name: opp?.name, logo: opp?.logo },
-          gf, ga, res: gf > ga ? "W" : gf < ga ? "L" : "D",
-          pens: f.fixture?.status?.short === "PEN",
-        };
-      });
-      if (String(req.query.stats || "1") !== "0" && matches.length) {
-        const num = v => { const x = parseInt(String(v ?? "").replace(/[^0-9]/g, ""), 10); return Number.isFinite(x) ? x : null; };
-        const find = (arr, type) => (arr || []).find(x => String(x.type).toLowerCase() === type)?.value;
-        const results = await Promise.allSettled(matches.map(m => getJson(`fixtures/statistics?fixture=${m.id}`)));
-        results.forEach((r, i) => {
-          if (r.status !== "fulfilled" || !r.value.length) return;
-          const mine = r.value.find(t => String(t.team?.id) === String(teamId));
-          if (!mine) return;
-          const xg = parseFloat(find(mine.statistics, "expected_goals"));
-          matches[i].stats = {
-            shots: num(find(mine.statistics, "total shots")),
-            sot: num(find(mine.statistics, "shots on goal")),
-            poss: num(find(mine.statistics, "ball possession")),
-            corners: num(find(mine.statistics, "corner kicks")),
-            xg: Number.isFinite(xg) ? xg : null,
-          };
-        });
-      }
-      res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=300");
-      return res.status(200).json({ team, matches });
-    } catch (err) {
-      res.setHeader("Cache-Control", "no-store");
-      return res.status(502).json({ error: err.message });
-    }
-  }
-
-  if (mode === "teamshots") {
-    if (!teamId) return res.status(400).json({ error: "teamId required" });
-    const lg = LEAGUE_MAP[leagueId];
-    if (!lg) return res.status(400).json({ error: "Unknown league" });
-    const hdr = { "x-apisports-key": apiKey };
-    const getJson = async path => {
-      const r = await fetch(`https://v3.football.api-sports.io/${path}`, { headers: hdr });
-      if (!r.ok) throw new Error(`API-Football ${r.status}`);
-      const d = await r.json();
-      const errs = Array.isArray(d.errors) ? d.errors.length : Object.keys(d.errors || {}).length;
-      if (errs > 0) throw new Error(`API-Football: ${JSON.stringify(d.errors)}`);
-      return d.response || [];
-    };
-    try {
-      const ids = String(req.query.ids || "").split(",").map(x => parseInt(x, 10)).filter(Boolean).slice(0, 12);
-      if (!ids.length) {
-        const season = req.query.season || lg.season;
-        const fx = await getJson(`fixtures?league=${lg.id}&season=${season}&team=${teamId}&status=FT-AET-PEN`);
-        res.setHeader("Cache-Control", "public, s-maxage=600, stale-while-revalidate=600");
-        return res.status(200).json({ fixtures: fx.map(f => f.fixture?.id).filter(Boolean) });
-      }
-      const num = v => { const n = parseInt(String(v ?? "0").replace(/[^0-9]/g, ""), 10); return Number.isFinite(n) ? n : 0; };
-      const stat = (arr, type) => num((arr || []).find(x => String(x.type).toLowerCase() === type)?.value);
-      const out = {}, failed = [];
-      const results = await Promise.allSettled(ids.map(id => getJson(`fixtures/statistics?fixture=${id}`)));
-      results.forEach((r, i) => {
-        if (r.status !== "fulfilled" || !r.value.length) return failed.push(ids[i]);
-        const mine = r.value.find(t => String(t.team?.id) === String(teamId));
-        const theirs = r.value.find(t => String(t.team?.id) !== String(teamId));
-        if (!mine) return failed.push(ids[i]);
-        out[ids[i]] = [
-          stat(mine.statistics, "total shots"), stat(mine.statistics, "shots on goal"),
-          theirs ? stat(theirs.statistics, "total shots") : 0, theirs ? stat(theirs.statistics, "shots on goal") : 0,
-        ];
-      });
-      res.setHeader("Cache-Control", "no-store");
-      return res.status(200).json({ stats: out, failed });
-    } catch (err) {
-      res.setHeader("Cache-Control", "no-store");
-      return res.status(502).json({ error: err.message });
-    }
-  }
-
-  // ── Default: team season statistics ──
-  if (!teamId) return res.status(400).json({ error: "teamId required" });
-
-  const { apiLeagueId, season: rawSeason, noFallback } = req.query;
-  let leagueApiId, leagueSeason;
-
-  if (apiLeagueId && rawSeason) {
-    // Raw mode — any of API-Football's 1000+ leagues, from leaguesearch results
-    leagueApiId = apiLeagueId;
-    leagueSeason = rawSeason;
-  } else if (leagueId) {
-    // Curated mode — our fixed shortlist
-    const league = LEAGUE_MAP[leagueId];
-    if (!league) return res.status(400).json({ error: "Unknown league" });
-    leagueApiId = league.id;
-    leagueSeason = league.season;
-  } else {
-    return res.status(400).json({ error: "leagueId or (apiLeagueId + season) required" });
-  }
+  const get = async path => {
+    const r = await fetch(`https://v3.football.api-sports.io/${path}`, { headers: { "x-apisports-key": apiKey } });
+    if (!r.ok) throw new Error(`API-Football ${r.status}`);
+    const data = await r.json();
+    const errCount = Array.isArray(data.errors) ? data.errors.length : Object.keys(data.errors || {}).length;
+    if (errCount > 0) throw new Error(`API-Football: ${JSON.stringify(data.errors)}`);
+    return data.response || [];
+  };
 
   try {
-    let r = await fetch(`https://v3.football.api-sports.io/teams/statistics?league=${leagueApiId}&season=${leagueSeason}&team=${teamId}`, {
-      headers: { "x-apisports-key": apiKey }
-    });
-    let data = await r.json();
-    let s = data.response;
-    let seasonUsed = leagueSeason;
-
-    // If the current season has zero matches played, it likely hasn't kicked off yet —
-    // automatically fall back to the previous season's completed stats instead.
-    // Once real matches start being recorded, this will naturally switch back on its own.
-    // Skipped entirely when noFallback=true is passed (used by the Current Season
-    // tool, which should show live in-progress data — including zeros before
-    // kickoff — rather than silently substituting last season's numbers).
-    const playedCount = s?.fixtures?.played?.total || 0;
-    if (playedCount === 0 && !apiLeagueId && noFallback !== "true") {
-      const prevSeason = parseInt(leagueSeason) - 1;
-      const fallbackR = await fetch(`https://v3.football.api-sports.io/teams/statistics?league=${leagueApiId}&season=${prevSeason}&team=${teamId}`, {
-        headers: { "x-apisports-key": apiKey }
-      });
-      const fallbackData = await fallbackR.json();
-      if (fallbackData.response?.fixtures?.played?.total > 0) {
-        s = fallbackData.response;
-        seasonUsed = prevSeason;
-      }
+    const standings = await get(`standings?league=${league.id}&season=${league.season}`);
+    const groups = standings?.[0]?.league?.standings || [];
+    const table = groups.flat();
+    if (!table.length) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(200).json({ available: false, league: league.label });
     }
 
-    if (!s) return res.status(200).json({ available: false });
+    const rowById = {};
+    table.forEach(r => { if (r.team?.id) rowById[r.team.id] = r; });
+    const teams = table.map(row => ({
+      id: row.team?.id,
+      name: row.team?.name,
+      logo: row.team?.logo,
+      rank: row.rank,
+      points: row.points,
+      form: row.form,
+    })).filter(t => t.id);
 
-    // Fetch standings to get the team's actual league table position
-    let position = null;
-    try {
-      const standingsR = await fetch(`https://v3.football.api-sports.io/standings?league=${leagueApiId}&season=${seasonUsed}`, {
-        headers: { "x-apisports-key": apiKey }
+    const toRow = (t, s) => {
+      const played = num(s.fixtures?.played?.total);
+      const yellow = Object.values(s.cards?.yellow || {}).reduce((a, b) => a + num(b?.total), 0);
+      const red = Object.values(s.cards?.red || {}).reduce((a, b) => a + num(b?.total), 0);
+      return {
+        team: t.name,
+        logo: t.logo,
+        rank: t.rank,
+        points: t.points,
+        form: t.form,
+        played,
+        goalsFor: num(s.goals?.for?.total?.total),
+        goalsAgainst: num(s.goals?.against?.total?.total),
+        cleanSheets: num(s.clean_sheet?.total),
+        failedToScore: num(s.failed_to_score?.total),
+        homeGoalsFor: num(s.goals?.for?.total?.home), awayGoalsFor: num(s.goals?.for?.total?.away),
+        homeGoalsAgainst: num(s.goals?.against?.total?.home), awayGoalsAgainst: num(s.goals?.against?.total?.away),
+        homeCleanSheets: num(s.clean_sheet?.home), awayCleanSheets: num(s.clean_sheet?.away),
+        homeFailedToScore: num(s.failed_to_score?.home), awayFailedToScore: num(s.failed_to_score?.away),
+        lateGoalsFor: sumBuckets(s.goals?.for?.minute, ["76-90", "91-105", "106-120"]),
+        earlyGoalsAgainst: num(s.goals?.against?.minute?.["0-15"]?.total),
+        lateGoalsAgainst: sumBuckets(s.goals?.against?.minute, ["76-90", "91-105", "106-120"]),
+        stoppageGoalsFor: sumBuckets(s.goals?.for?.minute, ["91-105", "106-120"]),
+        preHtGoalsAgainst: num(s.goals?.against?.minute?.["31-45"]?.total),
+        restartGoalsAgainst: num(s.goals?.against?.minute?.["46-60"]?.total),
+        yellow,
+        red,
+        homePoints: num(s.fixtures?.wins?.home) * 3 + num(s.fixtures?.draws?.home),
+        awayPoints: num(s.fixtures?.wins?.away) * 3 + num(s.fixtures?.draws?.away),
+        homePlayed: num(s.fixtures?.played?.home),
+        awayPlayed: num(s.fixtures?.played?.away),
+        winStreak: num(s.biggest?.streak?.wins),
+        drawStreak: num(s.biggest?.streak?.draws),
+        loseStreak: num(s.biggest?.streak?.loses),
+        penScored: num(s.penalty?.scored?.total),
+        penMissed: num(s.penalty?.missed?.total),
+      };
+    };
+
+    // Batches of 10 so we stay well under the per-minute limit. Any team whose request
+    // fails is tried once more, and anyone still missing is reported rather than dropped silently.
+    const fetchBatch = async batch => {
+      const done = [], failed = [];
+      const results = await Promise.allSettled(
+        batch.map(t => get(`teams/statistics?league=${league.id}&season=${league.season}&team=${t.id}`))
+      );
+      results.forEach((r, j) => {
+        if (r.status === "fulfilled" && r.value && !Array.isArray(r.value)) done.push(toRow(batch[j], r.value));
+        else failed.push(batch[j]);
       });
-      const standingsData = await standingsR.json();
-      const table = standingsData.response?.[0]?.league?.standings?.[0] || [];
-      const teamRow = table.find(row => String(row.team?.id) === String(teamId));
-      position = teamRow?.rank || null;
-    } catch {}
+      return { done, failed };
+    };
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const out = [];
+    let retry = [];
+    for (let i = 0; i < teams.length; i += 8) {
+      const { done, failed } = await fetchBatch(teams.slice(i, i + 8));
+      out.push(...done);
+      retry.push(...failed);
+    }
+    // Two more passes for anyone who failed, in small groups with a pause (rate limits usually clear in a second or two).
+    for (let pass = 0; pass < 2 && retry.length; pass++) {
+      await sleep(1000);
+      const still = [];
+      for (let i = 0; i < retry.length; i += 4) {
+        const { done, failed } = await fetchBatch(retry.slice(i, i + 4));
+        out.push(...done);
+        still.push(...failed);
+      }
+      retry = still;
+    }
+    // Cup competitions: teams/statistics mixes in qualifying and play-off round matches, which the league stage never had.
+    // The league-stage table never does, so played, goals, home and away points come straight from it. Clean sheets and
+    // failed to score are counted from matches where BOTH teams are in that table (a qualifier is always against a team
+    // that is not), with no reliance on round names. Any team whose API totals differed is flagged (qualMix), because
+    // the minute-by-minute and card stats cannot be corrected for it.
+    let qualMix = 0, cupFix = false;
+    if ([2, 3, 848].includes(league.id)) {
+      cupFix = true;
+      const agg = {};
+      try {
+        const fx = await get(`fixtures?league=${league.id}&season=${league.season}&status=FT-AET-PEN`);
+        const inTable = id => !!rowById[id];
+        fx.forEach(f => {
+          const hid = f.teams?.home?.id, aid = f.teams?.away?.id, hg = num(f.goals?.home), ag = num(f.goals?.away);
+          if (!inTable(hid) || !inTable(aid)) return;
+          const z = () => ({ cs: 0, fts: 0, hcs: 0, acs: 0, hfts: 0, afts: 0, hgf: 0, hga: 0, agf: 0, aga: 0 });
+          const h = (agg[hid] = agg[hid] || z()), a = (agg[aid] = agg[aid] || z());
+          if (ag === 0) { h.cs++; h.hcs++; } if (hg === 0) { a.cs++; a.acs++; }
+          if (hg === 0) { h.fts++; h.hfts++; } if (ag === 0) { a.fts++; a.afts++; }
+          h.hgf += hg; h.hga += ag; a.agf += ag; a.aga += hg;
+        });
+      } catch (e) { cupFix = "table-only"; }
+      out.forEach(r => {
+        const t = teams.find(x => x.name === r.team);
+        const row = t && rowById[t.id];
+        if (!row) return;
+        if (!r.thin && (num(row.all?.played) !== r.played || num(row.all?.goals?.for) !== r.goalsFor)) { r.qualMix = true; qualMix++; }
+        r.played = num(row.all?.played);
+        r.goalsFor = num(row.all?.goals?.for);
+        r.goalsAgainst = num(row.all?.goals?.against);
+        r.homePlayed = num(row.home?.played);
+        r.awayPlayed = num(row.away?.played);
+        r.homePoints = num(row.home?.win) * 3 + num(row.home?.draw);
+        r.awayPoints = num(row.away?.win) * 3 + num(row.away?.draw);
+        if (agg[t.id]) {
+          const g = agg[t.id];
+          r.cleanSheets = g.cs; r.failedToScore = g.fts;
+          r.homeCleanSheets = g.hcs; r.awayCleanSheets = g.acs; r.homeFailedToScore = g.hfts; r.awayFailedToScore = g.afts;
+          r.homeGoalsFor = g.hgf; r.homeGoalsAgainst = g.hga; r.awayGoalsFor = g.agf; r.awayGoalsAgainst = g.aga;
+        }
+        else if (cupFix === "table-only") { r.qualMix = true; }
+      });
+    }
+    // Anyone the API still would not give full statistics for stays in the table with what the league table knows
+    // (played, goals, home and away points), marked thin so the stats we do not have are never shown as zeros.
+    const missing = retry.map(t => t.name);
+    retry.forEach(t => {
+      const row = rowById[t.id] || {};
+      out.push({
+        ...toRow(t, {}),
+        thin: true,
+        played: num(row.all?.played),
+        goalsFor: num(row.all?.goals?.for),
+        goalsAgainst: num(row.all?.goals?.against),
+        homePlayed: num(row.home?.played),
+        awayPlayed: num(row.away?.played),
+        homePoints: num(row.home?.win) * 3 + num(row.home?.draw),
+        awayPoints: num(row.away?.win) * 3 + num(row.away?.draw),
+      });
+    });
 
-    res.status(200).json({
+    res.setHeader("Cache-Control", missing.length ? "public, s-maxage=300" : "public, s-maxage=86400, stale-while-revalidate=86400");
+    return res.status(200).json({
       available: true,
-      team: s.team?.name,
-      logo: s.team?.logo,
-      seasonUsed,
-      // True when showing the season that's actually current right now — a
-      // fallback to the previous (fully completed) season only happens when
-      // the current one has no matches played yet. The frontend uses this
-      // to label the card "Current Stats" vs "Final Stats" correctly,
-      // instead of a hardcoded label that was wrong whenever no fallback
-      // occurred (i.e. most of the time, for any season already underway).
-      isCurrentSeason: seasonUsed === leagueSeason,
-      position,
-      form: s.form,
-      played: s.fixtures?.played?.total,
-      wins: s.fixtures?.wins?.total,
-      draws: s.fixtures?.draws?.total,
-      losses: s.fixtures?.loses?.total,
-      goalsFor: s.goals?.for?.total?.total,
-      goalsAgainst: s.goals?.against?.total?.total,
-      cleanSheets: s.clean_sheet?.total,
-      failedToScore: s.failed_to_score?.total,
-      biggestWin: s.biggest?.wins?.total,
-      biggestLoss: s.biggest?.loses?.total,
-      avgGoalsFor: s.goals?.for?.average?.total,
-      avgGoalsAgainst: s.goals?.against?.average?.total,
-      goalIntervalsFor: s.goals?.for?.minute,
-      goalIntervalsAgainst: s.goals?.against?.minute,
-      // ── Everything else teams/statistics gives us ──
-      home: {
-        played: s.fixtures?.played?.home, wins: s.fixtures?.wins?.home, draws: s.fixtures?.draws?.home, losses: s.fixtures?.loses?.home,
-        goalsFor: s.goals?.for?.total?.home, goalsAgainst: s.goals?.against?.total?.home, cleanSheets: s.clean_sheet?.home,
-      },
-      away: {
-        played: s.fixtures?.played?.away, wins: s.fixtures?.wins?.away, draws: s.fixtures?.draws?.away, losses: s.fixtures?.loses?.away,
-        goalsFor: s.goals?.for?.total?.away, goalsAgainst: s.goals?.against?.total?.away, cleanSheets: s.clean_sheet?.away,
-      },
-      streaks: { wins: s.biggest?.streak?.wins, draws: s.biggest?.streak?.draws, losses: s.biggest?.streak?.loses },
-      biggestWinHome: s.biggest?.wins?.home, biggestWinAway: s.biggest?.wins?.away,
-      biggestLossHome: s.biggest?.loses?.home, biggestLossAway: s.biggest?.loses?.away,
-      mostScoredInGame: { home: s.biggest?.goals?.for?.home, away: s.biggest?.goals?.for?.away },
-      mostConcededInGame: { home: s.biggest?.goals?.against?.home, away: s.biggest?.goals?.against?.away },
-      penalty: { scored: s.penalty?.scored?.total, missed: s.penalty?.missed?.total, total: s.penalty?.total },
-      cards: {
-        yellow: Object.values(s.cards?.yellow || {}).reduce((a, b) => a + (b?.total || 0), 0),
-        red: Object.values(s.cards?.red || {}).reduce((a, b) => a + (b?.total || 0), 0),
-      },
-      lateGoalsFor: ["76-90", "91-105", "106-120"].reduce((a, k) => a + (s.goals?.for?.minute?.[k]?.total || 0), 0),
-      lateGoalsAgainst: ["76-90", "91-105", "106-120"].reduce((a, k) => a + (s.goals?.against?.minute?.[k]?.total || 0), 0),
-      earlyGoalsFor: s.goals?.for?.minute?.["0-15"]?.total || 0,
-      earlyGoalsAgainst: s.goals?.against?.minute?.["0-15"]?.total || 0,
-      formations: (s.lineups || []).slice().sort((a, b) => (b.played || 0) - (a.played || 0)).slice(0, 3).map(l => ({ formation: l.formation, played: l.played })),
+      league: league.label,
+      season: league.season,
+      calendar: !!league.calendar,
+      generatedAt: new Date().toISOString(),
+      expected: teams.length,
+      missing,
+      qualMix,
+      cupFix,
+      teams: out,
     });
   } catch (err) {
-    res.status(200).json({ available: false, error: err.message });
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(502).json({ error: "Failed to build stat board", detail: err.message });
   }
+}
+
+
+// ───── Players (merged here so the project stays within the Hobby plan's 12 function limit) ─────
+// /api/stat-board?type=players&leagueId=pl            all players, this season
+// /api/stat-board?type=players&leagueId=pl&season=2025   last season
+const PLAYER_LEAGUES = {
+  pl:           { id: 39,  season: 2026, label: "Premier League" },
+  championship: { id: 40,  season: 2026, label: "Championship" },
+  laliga:       { id: 140, season: 2026, label: "La Liga" },
+  seriea:       { id: 135, season: 2026, label: "Serie A" },
+  bundesliga:   { id: 78,  season: 2026, label: "Bundesliga" },
+  ligue1:       { id: 61,  season: 2026, label: "Ligue 1" },
+  ucl:          { id: 2,   season: 2026, label: "Champions League" },
+  uel:          { id: 3,   season: 2026, label: "Europa League" },
+  uecl:         { id: 848, season: 2026, label: "Conference League" },
+  scotprem:     { id: 179, season: 2026, label: "Scottish Premiership" },
+  primeiraliga: { id: 94,  season: 2026, label: "Primeira Liga" },
+  eredivisie:   { id: 88,  season: 2026, label: "Eredivisie" },
+  belgianpro:   { id: 144, season: 2026, label: "Belgian Pro League" },
+  superlig:     { id: 203, season: 2026, label: "Super Lig" },
+  superleaguegr:{ id: 197, season: 2026, label: "Super League Greece" },
+  austrianbl:   { id: 218, season: 2026, label: "Austrian Bundesliga" },
+  swisssl:      { id: 207, season: 2026, label: "Swiss Super League" },
+  danishsl:     { id: 119, season: 2026, label: "Danish Superliga" },
+  eliteserien:  { id: 103, season: 2026, label: "Eliteserien", calendar: true }, // Norway plays a calendar-year season
+  czechfl:      { id: 345, season: 2026, label: "Czech First League" },
+  croatiahnl:   { id: 210, season: 2026, label: "Croatian HNL" },
+  serbiasl:     { id: 286, season: 2026, label: "Serbian SuperLiga" },
+  ukraine:      { id: 333, season: 2026, label: "Ukrainian Premier League" },
+  ligue2:       { id: 62,  season: 2026, label: "Ligue 2" },
+  bundesliga2:  { id: 79,  season: 2026, label: "2. Bundesliga" },
+  serieb:       { id: 136, season: 2026, label: "Serie B" },
+  segunda:      { id: 141, season: 2026, label: "Segunda Division" },
+  npfl:         { id: 399, season: 2026, label: "NPFL" },
+};
+
+
+// The API's own "age" field can be out of date, so work it out from the date of birth when we have it.
+const ageOf = pl => {
+  const d = pl?.birth?.date ? new Date(pl.birth.date) : null;
+  if (d && !isNaN(d)) {
+    const now = new Date();
+    let a = now.getUTCFullYear() - d.getUTCFullYear();
+    if (now.getUTCMonth() < d.getUTCMonth() || (now.getUTCMonth() === d.getUTCMonth() && now.getUTCDate() < d.getUTCDate())) a--;
+    if (a > 0 && a < 60) return a;
+  }
+  return num(pl?.age);
+};
+async function playersHandler(req, res) {
+  const { leagueId } = req.query;
+  const base = PLAYER_LEAGUES[leagueId];
+  // ?season=2025 asks for last season (only this season or the one before is allowed).
+  const wanted = Number(req.query.season);
+  const league = base && (wanted === base.season - 1) ? { ...base, season: wanted } : base;
+  if (!league) return res.status(400).json({ error: `Unknown leagueId: ${leagueId}`, leagues: Object.keys(PLAYER_LEAGUES) });
+  const apiKey = process.env.API_FOOTBALL_KEY;
+  if (!apiKey) return res.status(500).json({ error: "API_FOOTBALL_KEY not configured" });
+
+  const getPage = async page => {
+    const r = await fetch(`https://v3.football.api-sports.io/players?league=${league.id}&season=${league.season}&page=${page}`, { headers: { "x-apisports-key": apiKey } });
+    if (!r.ok) throw new Error(`API-Football ${r.status}`);
+    const data = await r.json();
+    const errCount = Array.isArray(data.errors) ? data.errors.length : Object.keys(data.errors || {}).length;
+    if (errCount > 0) throw new Error(`API-Football: ${JSON.stringify(data.errors)}`);
+    return data;
+  };
+
+  // A player can have more than one entry in a league (moved clubs mid-season): add them up, keep the latest club.
+  const toRow = item => {
+    const stats = (item.statistics || []).filter(s => num(s.games?.appearences) > 0 || num(s.games?.minutes) > 0);
+    if (!stats.length) return null;
+    const sum = fn => stats.reduce((t, s) => t + num(fn(s)), 0);
+    const last = stats[stats.length - 1];
+    const ratedMinutes = sum(s => (s.games?.rating ? num(s.games?.minutes) : 0));
+    const rt = ratedMinutes ? stats.reduce((t, s) => t + (s.games?.rating ? num(s.games.rating) * num(s.games?.minutes) : 0), 0) / ratedMinutes : 0;
+    return {
+      id: item.player?.id, ag: ageOf(item.player), n: item.player?.name, ph: item.player?.photo, tm: last.team?.name, lg: last.team?.logo, pos: last.games?.position,
+      mn: sum(s => s.games?.minutes), ap: sum(s => s.games?.appearences), rt: Math.round(rt * 100) / 100,
+      g: sum(s => s.goals?.total), a: sum(s => s.goals?.assists), sh: sum(s => s.shots?.total), so: sum(s => s.shots?.on),
+      kp: sum(s => s.passes?.key), ps: sum(s => s.passes?.total), tk: sum(s => s.tackles?.total), ic: sum(s => s.tackles?.interceptions),
+      bl: sum(s => s.tackles?.blocks), du: sum(s => s.duels?.total), dw: sum(s => s.duels?.won),
+      dr: sum(s => s.dribbles?.attempts), ds: sum(s => s.dribbles?.success),
+      fc: sum(s => s.fouls?.committed), fd: sum(s => s.fouls?.drawn), y: sum(s => s.cards?.yellow), r: sum(s => s.cards?.red),
+      pn: sum(s => s.penalty?.scored), pm: sum(s => s.penalty?.missed), pw: sum(s => s.penalty?.won),
+      sv: sum(s => s.goals?.saves), cn: sum(s => s.goals?.conceded),
+    };
+  };
+
+  try {
+    const only = String(req.query.pages || "").split(",").map(Number).filter(n => n > 0);
+    const pages = {};
+    // Small batches with a pause between them, and up to three passes over anything that failed.
+    const fetchPages = async list => {
+      const failed = [];
+      for (let i = 0; i < list.length; i += 5) {
+        const batch = list.slice(i, i + 5);
+        const results = await Promise.allSettled(batch.map(p => getPage(p)));
+        results.forEach((r, j) => { if (r.status === "fulfilled") pages[batch[j]] = r.value.response || []; else failed.push(batch[j]); });
+        if (i + 5 < list.length) await new Promise(r => setTimeout(r, 250));
+      }
+      return failed;
+    };
+    const retry = async list => {
+      let failed = await fetchPages(list);
+      for (let k = 0; k < 2 && failed.length; k++) { await new Promise(r => setTimeout(r, 700)); failed = await fetchPages(failed); }
+      return failed;
+    };
+    const rowsOf = () => { const byId = new Map(); Object.values(pages).flat().forEach(item => { const row = toRow(item); if (row) byId.set(item.player?.id, row); }); return [...byId.values()]; };
+
+    // ?pages=3,7 : only fetch those pages (used to fill in pages that failed on the first go).
+    if (only.length) {
+      const failed = await retry(only);
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(200).json({ available: true, partial: true, league: league.label, season: league.season, missingPages: failed, players: rowsOf() });
+    }
+
+    let first;
+    try { first = await getPage(1); } catch { await new Promise(r => setTimeout(r, 700)); first = await getPage(1); }
+    const totalPages = num(first.paging?.total) || 1;
+    if (!(first.response || []).length) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(200).json({ available: false, league: league.label });
+    }
+    pages[1] = first.response;
+    const failed = await retry(Array.from({ length: totalPages - 1 }, (_, i) => i + 2));
+    const players = rowsOf();
+
+    res.setHeader("Cache-Control", failed.length ? "no-store" : "public, s-maxage=7200, stale-while-revalidate=3600");
+    return res.status(200).json({
+      available: true, league: league.label, season: league.season, calendar: !!league.calendar,
+      generatedAt: new Date().toISOString(), pages: totalPages, missingPages: failed, players,
+    });
+  } catch (err) {
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(502).json({ error: "Failed to build player board", detail: err.message });
+  }
+}
+
+// ───── VAR events (also merged here for the 12 function limit) ─────
+// Step 1:  /api/stat-board?type=var&leagueId=pl            -> list of finished fixtures (1 request, cached 10 min)
+// Step 2:  /api/stat-board?type=var&leagueId=pl&ids=1,2,3  -> VAR events for up to 30 fixtures (1 request each)
+// Finished matches never change, so the browser keeps each fixture's events for good and only asks for new ones.
+async function varHandler(req, res) {
+  const league = LEAGUES[req.query.leagueId];
+  if (!league) return res.status(400).json({ error: `Unknown leagueId: ${req.query.leagueId}`, leagues: Object.keys(LEAGUES) });
+  const apiKey = process.env.API_FOOTBALL_KEY;
+  if (!apiKey) return res.status(500).json({ error: "API_FOOTBALL_KEY not configured" });
+  const get = async path => {
+    const r = await fetch(`https://v3.football.api-sports.io/${path}`, { headers: { "x-apisports-key": apiKey } });
+    if (!r.ok) throw new Error(`API-Football ${r.status}`);
+    const data = await r.json();
+    const errCount = Array.isArray(data.errors) ? data.errors.length : Object.keys(data.errors || {}).length;
+    if (errCount > 0) throw new Error(`API-Football: ${JSON.stringify(data.errors)}`);
+    return data.response || [];
+  };
+  try {
+    const idsParam = String(req.query.ids || "").split(",").map(x => parseInt(x, 10)).filter(Boolean).slice(0, 30);
+    if (!idsParam.length) {
+      const fx = await get(`fixtures?league=${league.id}&season=${league.season}&status=FT-AET-PEN`);
+      res.setHeader("Cache-Control", "public, s-maxage=600, stale-while-revalidate=600");
+      return res.status(200).json({
+        league: league.label, season: league.season, calendar: !!league.calendar,
+        fixtures: fx.map(f => ({ id: f.fixture?.id, h: f.teams?.home?.name, a: f.teams?.away?.name, hid: f.teams?.home?.id, aid: f.teams?.away?.id, rd: f.league?.round || "", ht: [f.score?.halftime?.home, f.score?.halftime?.away], ft: [f.goals?.home, f.goals?.away] })).filter(f => f.id),
+      });
+    }
+    // Shots board: &kind=shots returns, per match, { teamId: [total shots, shots on target] } for both sides (max 12 matches per call).
+    if (req.query.kind === "shots") {
+      const num = v => { const n = parseInt(String(v ?? "0").replace(/[^0-9]/g, ""), 10); return Number.isFinite(n) ? n : 0; };
+      const stat = (arr, type) => num((arr || []).find(x => String(x.type).toLowerCase() === type)?.value);
+      const outS = {}, failedS = [];
+      const ids12 = idsParam.slice(0, 12);
+      const rs = await Promise.allSettled(ids12.map(id => get(`fixtures/statistics?fixture=${id}`)));
+      rs.forEach((r, i) => {
+        if (r.status !== "fulfilled" || !r.value.length) return failedS.push(ids12[i]);
+        const o = {};
+        r.value.forEach(t => { if (t.team?.id) o[t.team.id] = [stat(t.statistics, "total shots"), stat(t.statistics, "shots on goal")]; });
+        outS[ids12[i]] = o;
+      });
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(200).json({ shots: outS, failed: failedS });
+    }
+    const out = {}, failed = [];
+    for (let i = 0; i < idsParam.length; i += 10) {
+      const batch = idsParam.slice(i, i + 10);
+      const results = await Promise.allSettled(batch.map(id => get(`fixtures/events?fixture=${id}`)));
+      results.forEach((r, j) => {
+        if (r.status !== "fulfilled") return failed.push(batch[j]);
+        // Keep only the VAR events: team id, minute, the detail text and the player.
+        out[batch[j]] = (r.value || [])
+          .filter(e => String(e.type || "").toLowerCase() === "var")
+          .map(e => ({ t: e.team?.id, m: e.time?.elapsed, d: e.detail || "", p: e.player?.name || "" }));
+      });
+    }
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({ events: out, failed });
+  } catch (err) {
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(502).json({ error: "Failed to load VAR events", detail: err.message });
+  }
+}
+
+export default async function handler(req, res) {
+  if (req.query.type === "players") return playersHandler(req, res);
+  if (req.query.type === "var") return varHandler(req, res);
+  return teamsHandler(req, res);
 }
