@@ -447,8 +447,8 @@ function GraphicCard({ children, cardRef, label, light = false, accent = "251,19
         ref={cardRef}
         data-gc="1"
         style={{
-          background: light ? "#ffffff" : "linear-gradient(160deg, #181205 0%, #0b0b13 55%, #090c0a 100%)",
-          border: light ? "1px solid #e5e5e5" : "1px solid #2e2610",
+          background: light ? "#ffffff" : "linear-gradient(160deg, #10162a 0%, #0b0f1c 55%, #080b16 100%)",
+          border: light ? "1px solid #e5e5e5" : "1px solid #2a3552",
           borderRadius: 16,
           overflow: "hidden",
           position: "relative",
@@ -1264,10 +1264,11 @@ function MatchStatsGraphic() {
     if (!fid) return;
     setLoading(true); setError(""); setData(null);
     try {
-      const [statsR, ratingsR, oddsR] = await Promise.all([
+      const [statsR, ratingsR, oddsR, statusR] = await Promise.all([
         fetch(`/api/fixture-data?type=stats&fixtureId=${fid}`),
         fetch(`/api/fixture-data?type=ratings&fixtureId=${fid}`),
         fetch(`/api/fixture-data?type=odds&fixtureId=${fid}`).catch(() => null),
+        fetch(`/api/fixture-data?type=result&fixtureId=${fid}&t=${Date.now()}`).catch(() => null),
       ]);
       const d = await statsR.json();
       if (!d.available) throw new Error("No stats available for this fixture yet — try after kickoff");
@@ -1283,6 +1284,14 @@ function MatchStatsGraphic() {
             home: { tackles: sumStat(ratingsD.home?.players, "tackles"), interceptions: sumStat(ratingsD.home?.players, "interceptions") },
             away: { tackles: sumStat(ratingsD.away?.players, "tackles"), interceptions: sumStat(ratingsD.away?.players, "interceptions") },
           };
+        }
+      } catch {}
+      // Match status (HT, a live minute or full time) so the card says the right thing and the score is the live one.
+      try {
+        const stD = statusR ? await statusR.json() : null;
+        if (stD && stD.available) {
+          d.status = { short: stD.status, elapsed: stD.elapsed };
+          if (stD.goals && stD.goals.home !== null && stD.goals.away !== null) d.goals = { home: stD.goals.home, away: stD.goals.away };
         }
       } catch {}
       // Pre-match bookmaker odds are optional: the card simply leaves the
@@ -1305,7 +1314,7 @@ function MatchStatsGraphic() {
     await new Promise(res => setTimeout(res, 350));
     try {
       const suffix = layout === "two" ? `-${which}of2` : "";
-      await downloadCardImage(which === 2 ? cardRef2.current : cardRef.current, `deep433-match-stats-${fixtureId}${suffix}.png`, undefined, transparent);
+      await downloadCardImage(which === 2 ? cardRef2.current : cardRef.current, `deep433-match-stats-${fixtureId}${data?.status?.short === "HT" ? "-ht" : ""}${suffix}.png`, undefined, transparent);
     } catch { alert("Download failed — try screenshotting manually"); }
     setDownloading(false);
   };
@@ -1349,7 +1358,7 @@ function MatchStatsGraphic() {
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <span style={{ fontSize: 12, color: "#e2e8f0", fontWeight: 700 }}>Layout</span>
-            {[{ v: "two", l: "2 cards" }, { v: "one", l: "1 long card" }].map(o => (
+            {[{ v: "two", l: "2 cards" }, { v: "one", l: "1 long card" }, { v: "story", l: "Top card only" }, { v: "detail", l: "Stats card only" }].map(o => (
               <button key={o.v} onClick={() => setLayout(o.v)} style={{ background: layout === o.v ? "#4ade80" : "none", border: `1px solid ${layout === o.v ? "#4ade80" : "#2a2a3a"}`, borderRadius: 14, color: layout === o.v ? "#0a0f0a" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "4px 12px" }}>{o.l}</button>
             ))}
           </div>
@@ -1377,7 +1386,7 @@ function MatchStatsGraphic() {
           ) : (
             <>
               <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
-                <MatchStatsCard s={s} headline={headline} badgeMode={badgeMode} animate={animate} />
+                <MatchStatsCard s={s} headline={headline} badgeMode={badgeMode} animate={animate} part={layout === "story" ? "story" : layout === "detail" ? "detail" : "all"} solo={layout === "story" || layout === "detail"} />
               </GraphicCard>
               <button onClick={() => download(false, 1)} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>
                 {downloading ? "Generating..." : "⬇ Download PNG"}
@@ -2476,7 +2485,7 @@ function EuropeTableGraphic() {
       {rows && (
         <>
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={460}>
-            <div style={{ position: "relative", width: "100%", minHeight: 613, boxSizing: "border-box", padding: "54px 14px 12px", display: "flex", flexDirection: "column", gap: 8, background: "radial-gradient(ellipse at 50% 0%, rgba(251,191,36,0.30), transparent 62%), #0b0f1c" }}>
+            <div style={{ position: "relative", width: "100%", minHeight: 613, boxSizing: "border-box", padding: "54px 14px 12px", display: "flex", flexDirection: "column", gap: 8, background: "transparent" }}>
               <div style={{ textAlign: "center" }}>
                 <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>Europe's {worst ? "worst" : "best"} {count}</div>
                 <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>{SD.sub} · {lab}</div>
@@ -6721,7 +6730,7 @@ function PlayerProfileCard({ cardRef, league, season, calendar, player, players,
   const nm = player.n || "";
   const nameFs = nm.length > 18 ? 54 : nm.length > 14 ? 64 : nm.length > 10 ? 76 : 92;
   return (
-    <div ref={cardRef} style={{ width: 1080, height: 1080, boxSizing: "border-box", position: "relative", overflow: "hidden", background: "#0b1220", color: "#fff", fontFamily: "'Inter','Helvetica Neue',Arial,sans-serif" }}>
+    <div ref={cardRef} style={{ width: 1080, height: 1080, boxSizing: "border-box", position: "relative", overflow: "hidden", background: "radial-gradient(ellipse at 50% 0%, rgba(251,191,36,0.22), transparent 55%), #0b0f1c", color: "#fff", fontFamily: "'Inter','Helvetica Neue',Arial,sans-serif" }}>
       <div style={{ position: "absolute", top: -200, left: -120, width: 1100, height: 900, borderRadius: "50%", background: `radial-gradient(circle, ${cxiRgba(tc, 0.5)}, ${cxiRgba(tc, 0)} 68%)` }} />
       {player.lg && <img src={player.lg} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -150, top: 40, width: 640, height: 640, objectFit: "contain", opacity: 0.1 }} />}
       <div style={{ position: "relative", display: "flex", justifyContent: "space-between", alignItems: "center", padding: "26px 56px 0" }}>
@@ -12314,7 +12323,7 @@ function BeyondScoresheetGraphic() {
                 { label: "Apps", value: player.appearances },
               ];
               return (
-                <div style={{ position: "relative", overflow: "hidden", padding: "62px 16px 14px", background: `radial-gradient(ellipse at 50% 12%, ${cxiRgba(tc, 0.5)}, transparent 62%), #0a0d18`, boxSizing: "border-box" }}>
+                <div style={{ position: "relative", overflow: "hidden", padding: "62px 16px 14px", background: `radial-gradient(ellipse at 50% 12%, ${cxiRgba(tc, 0.5)}, transparent 62%)`, boxSizing: "border-box" }}>
                   {player.teamLogo && <img src={player.teamLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -50, top: 40, width: 300, height: 300, objectFit: "contain", opacity: 0.1 }} />}
                   <div style={{ position: "relative", textAlign: "center" }}>
                     <div style={{ fontFamily: CXI_FONT, fontSize: 34, fontWeight: 900, letterSpacing: 4, textTransform: "uppercase", color: "#ffffff", lineHeight: 1 }}>Beyond the scoresheet</div>
