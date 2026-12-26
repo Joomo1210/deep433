@@ -2416,7 +2416,15 @@ function EuropeTableGraphic() {
     try {
       for (let i = 0; i < on.length; i += 4) {
         const batch = on.slice(i, i + 4);
-        const got = await Promise.all(batch.map(k => fetch(`/api/team-stats?mode=europetable&leagueId=${k}`).then(r => r.json()).catch(() => null)));
+        // Prefer the europetable mode. If the live API doesn't have it yet (older team-stats.js), fall back to the standings mode that already exists.
+        const getLeague = async (k) => {
+          const d = await fetch(`/api/team-stats?mode=europetable&leagueId=${k}`).then(r => r.json()).catch(() => null);
+          if (d?.available && Array.isArray(d.rows)) return d;
+          const f = await fetch(`/api/team-stats?mode=standings&leagueId=${k}`).then(r => r.json()).catch(() => null);
+          if (!f?.available || !Array.isArray(f.rows)) return null;
+          return { available: true, season: 2026, rows: f.rows.map((x, n) => ({ id: `${k}-${n}`, name: x.team, logo: x.logo, played: x.played || 0, points: x.points || 0, gf: x.goalsFor || 0, ga: x.goalsAgainst || 0 })) };
+        };
+        const got = await Promise.all(batch.map(getLeague));
         got.forEach((d, j) => {
           const meta = ET_LEAGUES.find(l => l[0] === batch[j]);
           if (!d?.available) { failed++; return; }
@@ -2426,7 +2434,7 @@ function EuropeTableGraphic() {
         });
         done += batch.length; setProgress(`Loaded ${done} of ${on.length} leagues`);
       }
-      if (!all.length) throw new Error("No tables found. Check the leagues are live in the API.");
+      if (!all.length) throw new Error("No league tables came back from the API. Try again in a minute, or check the API key and that the 2026 season tables exist.");
       setRows(all); setSeason(seasonSeen);
       if (failed) setError(`${failed} league${failed > 1 ? "s" : ""} had no table yet and were skipped.`);
     } catch (e) { setError(e.message); }
