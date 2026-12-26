@@ -751,6 +751,34 @@ export default async function handler(req, res) {
   // Always returns goals for and against; match statistics (shots, possession, corners, xG) come from one extra request per match.
   // ── Best XI pool: the top rated players of one league, by position (for the League, Europe and World XI cards) ──
   // One league per call so each call stays well inside the function time limit; the card calls it once per league.
+  // ── Europe table: one league's standings, flattened so the client can rank every league's clubs by points per game ──
+  // One league per call (the client loops over the leagues), so a single call stays well inside the function time limit.
+  if (mode === "europetable") {
+    const lg = LEAGUE_MAP[leagueId];
+    if (!lg) return res.status(400).json({ error: "Unknown league" });
+    try {
+      const d = await fetchWithRetry(
+        `https://v3.football.api-sports.io/standings?league=${lg.id}&season=${lg.season}`,
+        { "x-apisports-key": apiKey },
+        (x) => x.response?.[0]?.league?.standings?.length > 0
+      );
+      const groups = d?.response?.[0]?.league?.standings || [];
+      const byId = new Map();
+      for (const g of groups) for (const row of g) {
+        const id = row.team?.id;
+        if (!id) continue;
+        const played = row.all?.played || 0;
+        const prev = byId.get(id);
+        if (prev && prev.played >= played) continue; // split leagues list a club in two groups: keep the later one
+        byId.set(id, { id, name: row.team?.name, logo: row.team?.logo, played, points: row.points || 0, won: row.all?.win || 0, drawn: row.all?.draw || 0, lost: row.all?.lose || 0, gf: row.all?.goals?.for || 0, ga: row.all?.goals?.against || 0 });
+      }
+      res.setHeader("Cache-Control", "s-maxage=900, stale-while-revalidate");
+      return res.status(200).json({ available: byId.size > 0, season: lg.season, leagueLogo: d?.response?.[0]?.league?.logo || null, rows: [...byId.values()] });
+    } catch (err) {
+      return res.status(200).json({ available: false, error: err.message });
+    }
+  }
+
   if (mode === "bestxi") {
     const lg = LEAGUE_MAP[leagueId];
     if (!lg) return res.status(400).json({ error: "Unknown leagueId" });
