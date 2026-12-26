@@ -83,6 +83,17 @@ function favouriteFrom(s) {
   return { side, pct: o[side], name: s[side].team };
 }
 
+// Where the match is: HT, a live minute, or finished. Without a status (older data) it is treated as full time.
+export function matchPhase(s) {
+  const short = s?.status?.short;
+  const el = s?.status?.elapsed;
+  if (!short) return { finished: true, label: "FULL TIME", word: "Full time" };
+  if (short === "HT") return { finished: false, label: "HALF TIME", word: "Half time", half: true };
+  if (["1H", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP"].includes(short)) return { finished: false, label: el ? `LIVE ${el}'` : "LIVE", word: "Live" };
+  if (["NS", "TBD"].includes(short)) return { finished: false, label: "NOT STARTED", word: "Pre match" };
+  return { finished: true, label: "FULL TIME", word: "Full time" };
+}
+
 export function buildStory(s) {
   const st = { home: s.home.stats, away: s.away.stats };
   const hg = num(s.goals?.home);
@@ -105,14 +116,18 @@ export function buildStory(s) {
     oddsShock = favGd <= 0;
     favLost = favGd < 0;
   }
-  const shocker = statsShock || oddsShock;
+  const ph = matchPhase(s);
+  const shocker = ph.finished && (statsShock || oddsShock);
 
   const shotsHi = Math.max(num(st.home.shotsTotal) ?? 0, num(st.away.shotsTotal) ?? 0);
   const shotsLo = Math.min(num(st.home.shotsTotal) ?? 0, num(st.away.shotsTotal) ?? 0);
   const haveShots = num(st.home.shotsTotal) !== null && num(st.away.shotsTotal) !== null;
 
-  let headline = "Full time. The numbers behind the score.";
-  if (statsShock && haveShots) {
+  let headline = ph.half ? "Half time. The first half in numbers." : ph.finished ? "Full time. The numbers behind the score." : `${ph.word}. The numbers so far.`;
+  if (!ph.finished) {
+    // Unfinished match: never talk about who "won" or how it "finished".
+    if (clear && haveShots) headline = `${dn} are on top: ${shotsHi} shots to ${shotsLo}${ph.half ? " at half time" : ""}.`;
+  } else if (statsShock && haveShots) {
     headline = lost
       ? `${dn} had ${shotsHi} shots to ${shotsLo}. ${un} still won.`
       : `${dn} had ${shotsHi} shots to ${shotsLo}. It finished ${hg}-${ag}.`;
@@ -183,7 +198,7 @@ function MirrorRow({ label, h, a, unit = "", neutral = false, on, animate }) {
 
 // ── The card ─────────────────────────────────────────────────────────────────
 // part: "story" (card 1/2), "detail" (card 2/2) or "all" (one long card).
-export default function MatchStatsCard({ s, headline = "", badgeMode = "auto", animate = true, part = "all" }) {
+export default function MatchStatsCard({ s, headline = "", badgeMode = "auto", animate = true, part = "all", solo = false }) {
   const showStory = part !== "detail";
   const showDetail = part !== "story";
   const [on, setOn] = useState(false);
@@ -275,7 +290,7 @@ export default function MatchStatsCard({ s, headline = "", badgeMode = "auto", a
             <div style={{ fontSize: 46, fontWeight: 900, color: TEXT, lineHeight: 1, whiteSpace: "nowrap" }}>
               {hasScore ? `${hg} - ${ag}` : "vs"}
             </div>
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: SOFT, marginTop: 6 }}>FULL TIME</div>
+            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: SOFT, marginTop: 6 }}>{matchPhase(s).label}</div>
           </div>
           <div style={{ textAlign: "center", minWidth: 0 }}>
             <Logo src={s.away.logo} name={s.away.team} color={AWAY} />
@@ -425,7 +440,7 @@ export default function MatchStatsCard({ s, headline = "", badgeMode = "auto", a
         </>)}
 
         <div style={{ textAlign: "center", fontSize: 12, fontWeight: 700, color: SOFT, marginTop: 14, letterSpacing: 0.6 }}>
-          {part === "story" ? "1/2 · Full breakdown on the next card" : part === "detail" ? <>2/2 · Predict free on <span style={{ color: HOME, fontWeight: 900 }}>Deep433</span></> : <>Predict free on <span style={{ color: HOME, fontWeight: 900 }}>Deep433</span></>}
+          {solo ? <>Find us on <span style={{ color: HOME, fontWeight: 900 }}>Deep433</span></> : part === "story" ? "1/2 · Full breakdown on the next card" : part === "detail" ? <>2/2 · Find us on <span style={{ color: HOME, fontWeight: 900 }}>Deep433</span></> : <>Find us on <span style={{ color: HOME, fontWeight: 900 }}>Deep433</span></>}
         </div>
       </div>
     </div>
