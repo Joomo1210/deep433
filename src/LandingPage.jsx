@@ -296,7 +296,7 @@ export default function LandingPage({ onGetStarted, onTeamCompare }) {
 
         <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 28 }}>
           <button className="cta-btn" onClick={onGetStarted}>⚡ Predict a Match</button>
-          <button className="cta-btn-purple" onClick={onTeamCompare}>⚔️Compare Team </button>
+          <button className="cta-btn-purple" onClick={onTeamCompare}>⚔️ Team Compare</button>
           <a href="/blog" className="ghost-btn">📰 Read the Latest</a>
           <a href="/leaderboard" className="ghost-btn">🏆 Community Leaderboard</a>
           <a href="/submit" className="ghost-btn">✍️ Write & Get Paid</a>
@@ -541,6 +541,8 @@ export default function LandingPage({ onGetStarted, onTeamCompare }) {
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 16, marginTop: 4 }}>
           <a href="/blog" style={{ fontSize: 12, color: "#7c3aed", textDecoration: "none" }}>Read the Journal →</a>
           <a href="/leaderboard" style={{ fontSize: 12, color: "#7c3aed", textDecoration: "none" }}>Leaderboard →</a>
+          <a href="/privacy" style={{ fontSize: 12, color: "#94a3b8", textDecoration: "none" }}>Privacy</a>
+          <a href="/terms" style={{ fontSize: 12, color: "#94a3b8", textDecoration: "none" }}>Terms</a>
           <a href="https://x.com/Deep_433" target="_blank" rel="noreferrer" aria-label="Follow Deep433 on X" style={{ display: "inline-flex", color: "#94a3b8" }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
           </a>
