@@ -2523,7 +2523,7 @@ function yearCompute(preds, bonusRows, profiles, fxKeys) {
   const key = (h, a) => `${(h || "").trim().toLowerCase()}|${(a || "").trim().toLowerCase()}`;
   const role = {}, name = {};
   (profiles || []).forEach(p => { role[p.id] = p.role; name[p.id] = p.username; });
-  const mine = (preds || []).filter(p => fxKeys.has(key(p.home_team, p.away_team)) && role[p.user_id] !== "admin" && name[p.user_id]);
+  const mine = (preds || []).filter(p => (!fxKeys || fxKeys.has(key(p.home_team, p.away_team))) && role[p.user_id] !== "admin" && name[p.user_id]);
   // How many members nailed each exact score: the fewer, the better the call.
   const exactHits = {};
   const nz = v => (v || "").replace(/\s+/g, "").replace(/[\u2013\u2014:]/g, "-");
@@ -2564,7 +2564,8 @@ function yearCompute(preds, bonusRows, profiles, fxKeys) {
 
 function YearGraphic({ supabase }) {
   const cardRef = useRef(null);
-  const [list, setList] = useState(null);
+  const [raw, setRaw] = useState(null);
+  const [only, setOnly] = useState(false);
   const [sel1, setSel1] = useState("");
   const [find, setFind] = useState("");
   const [loading, setLoading] = useState(false);
@@ -2609,32 +2610,39 @@ function YearGraphic({ supabase }) {
       const matched = all.filter(p => fxKeys.has(kk(p)));
       const roleOf = {}; profiles.forEach(p => { roleOf[p.id] = p; });
       const unmatched = [...new Set(all.filter(p => !fxKeys.has(kk(p))).map(p => `${p.home_team} v ${p.away_team}`))].slice(0, 6);
-      const out = yearCompute(all, bonus, profiles, fxKeys);
-      setDiag({ fixtures: fxKeys.size, scored: all.length, matched: matched.length, members: ids.length, admins: profiles.filter(p => p.role === "admin").length, noName: ids.filter(i => !(roleOf[i] && roleOf[i].username)).length, bonus: bonus.length, ranked: out.length, unmatched, exactTotal: out.reduce((a, x) => a + x.exact, 0), sample: all.slice(0, 3).map(p => `${p.user_prediction} vs ${p.actual_score}`) });
+      const out = yearCompute(all, bonus, profiles, null);
+      const outCur = yearCompute(all, bonus, profiles, fxKeys);
+      setDiag({ fixtures: fxKeys.size, scored: all.length, matched: matched.length, members: ids.length, admins: profiles.filter(p => p.role === "admin").length, noName: ids.filter(i => !(roleOf[i] && roleOf[i].username)).length, bonus: bonus.length, ranked: out.length, rankedCur: outCur.length, unmatched, exactTotal: out.reduce((a, x) => a + x.exact, 0), sample: all.slice(0, 3).map(p => `${p.user_prediction} vs ${p.actual_score}`) });
       if (!out.length) throw new Error(`No scored predictions found for ${year} yet.`);
-      setList(out); setSel1(out[0].id);
+      setRaw({ all, bonus, profiles, fxKeys }); setSel1(out[0].id);
     } catch (e) { setError("Could not load the numbers: " + ((e && e.message) || "unknown error")); }
     setLoading(false);
   };
-  const u = list ? list.find(x => x.id === sel1) : null;
+  const list = React.useMemo(() => raw ? yearCompute(raw.all, raw.bonus, raw.profiles, only ? raw.fxKeys : null) : null, [raw, only]);
+  const u = list && list.length ? (list.find(x => x.id === sel1) || list[0]) : null;
   const shown = list ? list.filter(x => !find.trim() || x.username.toLowerCase().includes(find.trim().toLowerCase())).slice(0, 60) : [];
   const download = async () => { setDownloading(true); try { await downloadCardImage(cardRef.current, `deep433-year-${(u.username || "member").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.png`); } catch { alert("Download failed"); } setDownloading(false); };
   const sel = { background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontFamily: "inherit", fontSize: 14, padding: "8px 10px" };
-  const next = d => { if (!list) return; const i = list.findIndex(x => x.id === sel1); const j = Math.min(list.length - 1, Math.max(0, i + d)); setSel1(list[j].id); };
+  const next = d => { if (!list) return; const i = Math.max(0, list.findIndex(x => u && x.id === u.id)); const j = Math.min(list.length - 1, Math.max(0, i + d)); setSel1(list[j].id); };
   const topPct = u && list ? Math.max(1, Math.ceil((u.rank / list.length) * 100)) : 0;
   const nm = u ? u.username : "";
   const nmSize = nm.length <= 8 ? 78 : nm.length <= 11 ? 64 : nm.length <= 15 ? 50 : 38;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ fontSize: 12, color: "#94a3b8" }}>One member's year on the leaderboard: points, rank, exact scores, best call and longest run of right results. Same scoring as the leaderboard, curated matches only, admin accounts left out. Pick a member, then download.</div>
+      <div style={{ fontSize: 12, color: "#94a3b8" }}>One member's year on the leaderboard: points, rank, exact scores, best call and longest run of right results. Same scoring as the leaderboard. By default every scored prediction counts; switch to curated matches only if you prefer. Admin accounts are left out. Pick a member, then download.</div>
       <div style={{ display: "flex", gap: 8 }}>
-        <select value={year} onChange={e => { setYear(e.target.value); setList(null); }} style={{ ...sel, width: 90 }}>{["2026", "2027"].map(y => <option key={y}>{y}</option>)}</select>
-        <button onClick={load} disabled={loading} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, background: "#facc15", color: "#1a1400" }}>{loading ? "Loading..." : list ? "Reload numbers" : "Load numbers"}</button>
+        <select value={year} onChange={e => { setYear(e.target.value); setRaw(null); }} style={{ ...sel, width: 90 }}>{["2026", "2027"].map(y => <option key={y}>{y}</option>)}</select>
+        <button onClick={load} disabled={loading} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, background: "#facc15", color: "#1a1400" }}>{loading ? "Loading..." : raw ? "Reload numbers" : "Load numbers"}</button>
       </div>
+      {raw && (
+        <div style={{ display: "flex", gap: 8 }}>
+          {[[false, "All scored picks"], [true, "Curated matches only"]].map(([v, l]) => <button key={l} onClick={() => setOnly(v)} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, fontSize: 14, background: only === v ? "#facc15" : "#13131f", color: only === v ? "#1a1400" : "#e2e8f0" }}>{l}</button>)}
+        </div>
+      )}
       {error && <div style={{ color: "#f87171", fontSize: 14 }}>{error}</div>}
       {diag && (
         <div style={{ background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, padding: "8px 10px", fontSize: 12, color: "#cbd5e1", lineHeight: 1.6 }}>
-          <b style={{ color: "#facc15" }}>Check</b> · Curated fixtures found: {diag.fixtures} · Predictions with a final score: {diag.scored} · Of those, on curated matches: {diag.matched} · Members with scored picks: {diag.members} (admins in that: {diag.admins}, no username: {diag.noName}) · Bonus rows: {diag.bonus} · Members ranked: {diag.ranked} · Exact scores found: {diag.exactTotal}
+          <b style={{ color: "#facc15" }}>Check</b> · Curated fixtures found: {diag.fixtures} · Predictions with a final score: {diag.scored} · Of those, on curated matches: {diag.matched} · Members with scored picks: {diag.members} (admins in that: {diag.admins}, no username: {diag.noName}) · Bonus rows: {diag.bonus} · Members ranked (all scored picks): {diag.ranked} · (curated matches only): {diag.rankedCur} · Exact scores found (all): {diag.exactTotal}
           <div>Sample (pick vs final): {diag.sample.join(" | ")}</div>
           {diag.scored > 0 && diag.matched < diag.scored && <div style={{ color: "#fbbf24" }}>Not matched to a curated fixture (team names differ?): {diag.unmatched.join(" · ")}</div>}
           {diag.scored === 0 && <div style={{ color: "#fbbf24" }}>Nothing has a final score yet for {year}. Predictions may be saved but unscored, or none were saved.</div>}
@@ -2645,7 +2653,7 @@ function YearGraphic({ supabase }) {
           <input value={find} onChange={e => setFind(e.target.value)} placeholder="Find a member" style={{ ...sel, fontSize: 15 }} />
           <div style={{ display: "flex", gap: 8 }}>
             <button onClick={() => next(-1)} style={{ ...sel, cursor: "pointer", fontWeight: 800 }}>◀</button>
-            <select value={sel1} onChange={e => setSel1(e.target.value)} style={{ ...sel, flex: 1, fontSize: 15 }}>
+            <select value={u ? u.id : ""} onChange={e => setSel1(e.target.value)} style={{ ...sel, flex: 1, fontSize: 15 }}>
               {shown.map(x => <option key={x.id} value={x.id}>#{x.rank} {x.username} · {x.points} pts</option>)}
               {u && !shown.some(x => x.id === u.id) && <option value={u.id}>#{u.rank} {u.username} · {u.points} pts</option>}
             </select>
@@ -2653,6 +2661,7 @@ function YearGraphic({ supabase }) {
           </div>
         </>
       )}
+      {list && !list.length && <div style={{ color: "#fbbf24", fontSize: 14 }}>No members on curated matches only. Switch to All scored picks.</div>}
       {u && (
         <>
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={460}>
