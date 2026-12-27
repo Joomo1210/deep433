@@ -788,6 +788,7 @@ function AuthScreen({ onGuestMode }) {
         <button onClick={onGuestMode} style={{ width: "100%", background: "none", border: "1px solid #2a2a3a", borderRadius: 10, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 15, fontWeight: 700, padding: "13px", marginTop: 14 }}>
           ⚡ Try Predict without an account
         </button>
+        <div style={{ textAlign: "center", marginTop: 16, fontSize: 13, color: "#94a3b8" }}>By continuing you agree to our <a href="/terms" style={{ color: "#94a3b8" }}>Terms</a> and <a href="/privacy" style={{ color: "#94a3b8" }}>Privacy Policy</a>.</div>
       </div>
     </div>
   );
