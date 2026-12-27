@@ -199,6 +199,12 @@ export default function LandingPage({ onGetStarted, onTeamCompare }) {
         <p style={{ fontSize: 14, color: "#94a3b8", lineHeight: 1.5, marginBottom: 0 }}>
           Powered by real football data — stats, records, and predictions in one place.
         </p>
+        <div style={{ margin: "18px auto 0", maxWidth: 520, background: "linear-gradient(135deg,#1a1405,#0d0018)", border: "1px solid #f59e0b66", borderRadius: 16, padding: "18px 20px", textAlign: "center", boxShadow: "0 0 30px rgba(245,158,11,0.12)" }}>
+          <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 2, color: "#f59e0b", marginBottom: 6 }}>JANUARY TO MAY</div>
+          <div style={{ fontSize: 24, fontWeight: 900, color: "#f0f0f0", lineHeight: 1.2 }}><span style={{ color: "#f59e0b" }}>Up to £300</span> shared by the top 3</div>
+          <div style={{ fontSize: 14, color: "#94a3b8", lineHeight: 1.5, marginTop: 8 }}>Predict free on curated matches. Everyone starts on a clean slate from 1st January. The top 3 on the leaderboard in May share the prize.</div>
+          <button className="cta-btn" onClick={onGetStarted} style={{ marginTop: 14, padding: "13px 28px", fontSize: 16 }}>⚡ Predict free</button>
+        </div>
       </section>
 
       {/* FIXTURES — now the first section visitors see */}
