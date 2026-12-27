@@ -249,11 +249,11 @@ const PREMIUM_POINTS = { exact: 10, outcome: 5, ou: 3 };
 const STANDARD_POINTS_LINE = "Exact 5 · Outcome 3 · O/U +1";
 const X_PROFILE_URL = "https://x.com/Deep_433";
 
-const PRIZE_AMOUNTS = ["17,500","12,500","9,000","6,000","5,000"]; // 35/25/18/12/10% of 50k. Add a currency symbol here once decided.
-const PRIZE_POOL = "50k";                       // gold part of the headline
-const PRIZE_HEADLINE_REST = "for the top 5";   // rest of the headline
-const PRIZE_EYEBROW = "ROUND PRIZES";
-const PRIZE_SUBLINE = "Predict free. Skill based.";
+const PRIZE_AMOUNTS = null; // From January: top 3 share up to £300, no per-place split, so no podium amounts. To show amounts again, set an array here (1st to 5th).
+const PRIZE_POOL = "Up to £300";                // gold part of the headline
+const PRIZE_HEADLINE_REST = "shared by the top 3";   // rest of the headline   // rest of the headline
+const PRIZE_EYEBROW = "JANUARY TO MAY";
+const PRIZE_SUBLINE = "Predict free. Fresh start 1st January.";
 const PRIZE_TITLES = ["DeepSharp", "DeepBrain", "DeepTarget"]; // named titles for 1st, 2nd, 3rd
 const SCORING_CHIPS = [["Exact score", "+5"], ["Outcome", "+3"], ["Over/Under", "+1"]];
 const POPULAR_LEAGUE_IDS = ["pl", "laliga", "seriea", "bundesliga", "ucl", "uel"];
