@@ -11317,6 +11317,18 @@ function CurrentSeasonTeamCompareGraphic() {
 
 // ─── BEST OF EUROPE (this season: top 10 teams across the 5 major leagues; last season: top 2 from each) ───
 const BOE_LEAGUES = [["pl", "Premier League"], ["laliga", "La Liga"], ["seriea", "Serie A"], ["bundesliga", "Bundesliga"], ["ligue1", "Ligue 1"]];
+// Leagues that play a calendar-year season. They have finished or played far more games than the autumn to spring leagues, so their totals are not like for like.
+const BOE_SUMMER_LABELS = new Set(["Eliteserien", "Allsvenskan", "Veikkausliiga", "League of Ireland", "Icelandic Premier League"]);
+const BOE_ALL_LEAGUES = [
+  ["pl", "Premier League"], ["laliga", "La Liga"], ["seriea", "Serie A"], ["bundesliga", "Bundesliga"], ["ligue1", "Ligue 1"],
+  ["scotprem", "Scottish Premiership"], ["primeiraliga", "Primeira Liga"], ["eredivisie", "Eredivisie"], ["belgianpro", "Belgian Pro League"],
+  ["superlig", "Super Lig"], ["superleaguegr", "Super League Greece"], ["austrianbl", "Austrian Bundesliga"], ["swisssl", "Swiss Super League"],
+  ["danishsl", "Danish Superliga"], ["eliteserien", "Eliteserien"], ["sweden", "Allsvenskan"], ["czechfl", "Czech First League"],
+  ["poland", "Ekstraklasa"], ["croatiahnl", "Croatian HNL"], ["serbiasl", "Serbian SuperLiga"], ["romania", "Romanian Liga I"],
+  ["hungary", "Hungarian NB I"], ["bulgaria", "Bulgarian First League"], ["ukraine", "Ukrainian Premier League"], ["russia", "Russian Premier League"],
+  ["cyprus", "Cypriot First Division"], ["slovakia", "Slovak Super Liga"], ["slovenia", "Slovenian PrvaLiga"], ["finland", "Veikkausliiga"],
+  ["ireland", "League of Ireland"], ["iceland", "Icelandic Premier League"],
+];
 function BestOfEuropeGraphic() {
   const cardRef = useRef(null);
   const [teams, setTeams] = useState(null);
@@ -11327,28 +11339,39 @@ function BestOfEuropeGraphic() {
   const [period, setPeriod] = useState("this"); // "this" = current season, all teams in the big 5; "last" = top 2 finishers per league
   const [progress, setProgress] = useState("");
   const [seasonLabel, setSeasonLabel] = useState("");
+  const [scope, setScope] = useState("big5"); // "big5" or "all" (every European top flight we can load)
+  const [side, setSide] = useState("best"); // goals scored / conceded: "best" or "worst"
+  const [perGame, setPerGame] = useState(false);
+  const [summer, setSummer] = useState(false);
+  const [leagueCount, setLeagueCount] = useState(0);
 
   const ALL_STATS = [
     { key: "cleanSheets", label: "Clean Sheets", color: "#60a5fa" },
     { key: "goalsFor", label: "Goals Scored", color: "#4ade80" },
     { key: "goalsAgainst", label: "Goals Conceded", color: "#f87171" },
+    { key: "leagueTotals", label: "League Totals", color: "#a855f7" },
     { key: "wins", label: "Wins", color: "#fbbf24" },
     { key: "yellow", label: "Yellow Cards", color: "#facc15" },
     { key: "red", label: "Red Cards", color: "#ef4444" },
   ];
   // Wins are not in the current-season feed (it carries points, not wins), and cards are not in the last-season feed,
   // so each of those options only shows for the season that has it.
-  const STAT_OPTIONS = ALL_STATS.filter(s => period === "this" ? s.key !== "wins" : !["yellow", "red"].includes(s.key));
-  const fewestFirst = period === "this" && statKey === "goalsAgainst";
+  const STAT_OPTIONS = ALL_STATS.filter(s => (period === "this" ? s.key !== "wins" : !["yellow", "red"].includes(s.key)) && (s.key !== "leagueTotals" || (period === "this" && scope === "all")));
+  const goalStat = period === "this" && ["goalsFor", "goalsAgainst", "leagueTotals"].includes(statKey);
+  // Best = most scored / fewest conceded. Worst = fewest scored / most conceded.
+  const fewestFirst = goalStat && (statKey === "goalsAgainst") === (side === "best") && statKey !== "leagueTotals";
+  const leagueFewest = statKey === "leagueTotals" && side === "worst";
+  const shownTeams = teams ? (summer || scope !== "all" ? teams : teams.filter(t => !BOE_SUMMER_LABELS.has(t.leagueLabel))) : null;
+  const shownLeagueCount = shownTeams ? new Set(shownTeams.map(t => t.leagueLabel)).size : 0;
 
-  const switchPeriod = (p) => { setPeriod(p); setTeams(null); setError(""); setProgress(""); if ((p === "this" && statKey === "wins") || (p === "last" && ["yellow", "red"].includes(statKey))) setStatKey("cleanSheets"); };
+  const switchPeriod = (p) => { setPeriod(p); setTeams(null); setError(""); setProgress(""); if ((p === "this" && statKey === "wins") || (p === "last" && ["yellow", "red", "leagueTotals"].includes(statKey))) setStatKey("cleanSheets"); };
+  const switchScope = (sc) => { setScope(sc); setTeams(null); setError(""); setProgress(""); if (sc === "big5" && statKey === "leagueTotals") setStatKey("goalsFor"); };
 
   const loadThis = async (force) => {
     // Reuses the Stats Lab league cache (6 hours), so leagues already opened there cost nothing.
-    const all = []; const failed = []; const gaps = []; let season = null;
-    for (let i = 0; i < BOE_LEAGUES.length; i++) {
-      const [key, label] = BOE_LEAGUES[i];
-      setProgress(`Loading ${label}… (${i + 1} of ${BOE_LEAGUES.length})`);
+    const list = scope === "all" ? BOE_ALL_LEAGUES : BOE_LEAGUES;
+    const byLeague = {}; const failed = []; const gaps = []; let season = null; let done = 0;
+    const loadOne = async ([key, label]) => {
       let data = null;
       const lsKey = `d433_statboard_v2_${key}`;
       try {
@@ -11366,13 +11389,21 @@ function BestOfEuropeGraphic() {
           }
         } catch {}
       }
-      if (!data) { failed.push(label); continue; }
+      done++;
+      setProgress(`Loading leagues… ${done} of ${list.length}`);
+      if (!data) { failed.push(label); return; }
       const gap = data.missing?.length ? data.missing : (data.expected && data.teams.length < data.expected ? [`${data.expected - data.teams.length} team(s)`] : []);
       if (gap.length) gaps.push(`${label}: ${gap.join(", ")}`);
-      if (season === null) season = seasonText(data.season, data.calendar);
-      data.teams.forEach(t => all.push({ ...t, leagueLabel: label }));
-    }
+      if (season === null && !data.calendar) season = seasonText(data.season, data.calendar);
+      byLeague[key] = data.teams.map(t => ({ ...t, leagueLabel: label }));
+    };
+    // Three leagues at a time, so the whole of Europe loads in a few minutes instead of one after another.
+    const queue = [...list];
+    const workers = Array.from({ length: scope === "all" ? 3 : 1 }, async () => { while (queue.length) await loadOne(queue.shift()); });
+    await Promise.all(workers);
+    const all = list.flatMap(([key]) => byLeague[key] || []);
     if (!all.length) throw new Error("Could not load this season's stats");
+    setLeagueCount(Object.keys(byLeague).length);
     setSeasonLabel(season || "");
     setError([
       failed.length ? `Not loaded: ${failed.join(", ")}. Those teams are missing from the ranking.` : "",
@@ -11407,16 +11438,34 @@ function BestOfEuropeGraphic() {
   };
 
   const activeStat = STAT_OPTIONS.find(s => s.key === statKey);
-  const val = t => t[statKey] || 0;
-  const ranked = teams
-    ? [...teams].sort((a, b) => (fewestFirst ? val(a) - val(b) : val(b) - val(a)) || ((a.played || 0) - (b.played || 0)))
+  const usePerGame = perGame && goalStat;
+  const val = t => (usePerGame && statKey !== "leagueTotals" ? Math.round(((t[statKey] || 0) / Math.max(t.played || 1, 1)) * 100) / 100 : (t[statKey] || 0));
+  // League Totals: every team's goals added up per league, with goals per match next to it.
+  const leagueRows = (shownTeams && statKey === "leagueTotals")
+    ? Object.values((shownTeams || []).reduce((m, t) => { const r = m[t.leagueLabel] || (m[t.leagueLabel] = { team: t.leagueLabel, goals: 0, played: 0, n: 0 }); r.goals += t.goalsFor || 0; r.played += t.played || 0; r.n += 1; return m; }, {}))
+        .map(r => ({ ...r, matches: Math.round(r.played / 2), perMatch: r.played ? Math.round((r.goals / (r.played / 2)) * 100) / 100 : 0 }))
     : [];
-  const sorted = period === "this" ? ranked.slice(0, 10) : ranked;
-  const maxVal = sorted.length ? Math.max(...sorted.map(val), 1) : 1;
-  const minVal = sorted.length ? Math.min(...sorted.map(val)) : 0;
+  const lval = r => (usePerGame ? r.perMatch : r.goals);
+  const ranked = statKey === "leagueTotals"
+    ? leagueRows.sort((a, b) => (leagueFewest ? lval(a) - lval(b) : lval(b) - lval(a)))
+    : (shownTeams
+      ? [...shownTeams].filter(t => !usePerGame || (t.played || 0) >= 5).sort((a, b) => (fewestFirst ? val(a) - val(b) : val(b) - val(a)) || ((a.played || 0) - (b.played || 0)))
+      : []);
+  const sorted = period === "this" ? ranked.slice(0, statKey === "leagueTotals" ? 12 : 10) : ranked;
+  const rv = t => (statKey === "leagueTotals" ? lval(t) : val(t));
+  const maxVal = sorted.length ? Math.max(...sorted.map(rv), 1) : 1;
+  const minVal = sorted.length ? Math.min(...sorted.map(rv)) : 0;
   // For "fewest conceded" a longer bar should mean a better defence, so the bar is scaled the other way round.
-  const barPct = t => fewestFirst ? Math.max(((maxVal + 1 - val(t)) / (maxVal + 1 - minVal)) * 100, 8) : Math.max((val(t) / maxVal) * 100, 4);
-  const statTitle = fewestFirst ? "Fewest Goals Conceded" : activeStat.label;
+  const barPct = t => (fewestFirst || leagueFewest) ? Math.max(((maxVal + 1 - rv(t)) / (maxVal + 1 - minVal)) * 100, 8) : Math.max((rv(t) / maxVal) * 100, 4);
+  const statTitle = (() => {
+    const pg = usePerGame ? " Per Game" : "";
+    if (!goalStat) return activeStat.label;
+    if (statKey === "goalsFor") return (side === "best" ? "Most Goals Scored" : "Fewest Goals Scored") + pg;
+    if (statKey === "goalsAgainst") return (side === "best" ? "Fewest Goals Conceded" : "Most Goals Conceded") + pg;
+    return (side === "best" ? "Most Goals In A League" : "Fewest Goals In A League") + pg;
+  })();
+  const cardTitle = goalStat && side === "worst" ? "Worst of Europe" : "Best of Europe";
+  const fmt = n => (usePerGame ? Number(n).toFixed(2) : n);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -11425,11 +11474,21 @@ function BestOfEuropeGraphic() {
           <button key={id} onClick={() => switchPeriod(id)} style={{ background: period === id ? "#4ade8022" : "none", border: `1px solid ${period === id ? "#4ade80" : "#2a2a3a"}`, borderRadius: 16, color: period === id ? "#4ade80" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "5px 14px" }}>{label}</button>
         ))}
       </div>
-      <div style={{ fontSize: 11, color: "#e2e8f0" }}>{period === "this" ? "The top 10 teams across the 5 major leagues for the current season, live from the league tables." : "Top 2 finishers from each of the 5 major leagues, last completed season."}</div>
+      {period === "this" && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {[["big5", "Big 5 leagues"], ["all", "All Europe"]].map(([id, label]) => (
+            <button key={id} onClick={() => switchScope(id)} style={{ background: scope === id ? "#fbbf2422" : "none", border: `1px solid ${scope === id ? "#fbbf24" : "#2a2a3a"}`, borderRadius: 16, color: scope === id ? "#fbbf24" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "5px 14px" }}>{label}</button>
+          ))}
+          {scope === "all" && (
+            <button onClick={() => setSummer(v => !v)} style={{ background: summer ? "#60a5fa22" : "none", border: `1px solid ${summer ? "#60a5fa" : "#2a2a3a"}`, borderRadius: 16, color: summer ? "#60a5fa" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "5px 14px" }}>{summer ? "✓ " : ""}Include summer leagues</button>
+          )}
+        </div>
+      )}
+      <div style={{ fontSize: 11, color: "#e2e8f0" }}>{period === "this" ? (scope === "all" ? "The top 10 teams across every European top flight we can load (about 30 leagues), live from the league tables. Press Load once, it takes a few minutes the first time." : "The top 10 teams across the 5 major leagues for the current season, live from the league tables.") : "Top 2 finishers from each of the 5 major leagues, last completed season."}</div>
 
       {!teams && (
         <button onClick={() => load(false)} disabled={loading} style={{ background: "#4ade80", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 800, padding: "10px" }}>
-          {loading ? (progress || (period === "this" ? "Loading the 5 leagues..." : "Loading all 10 teams...")) : "Load Best of Europe"}
+          {loading ? (progress || (period === "this" ? (scope === "all" ? "Loading all of Europe..." : "Loading the 5 leagues...") : "Loading all 10 teams...")) : "Load Best of Europe"}
         </button>
       )}
       {error && <div style={{ color: "#f87171", fontSize: 13 }}>{error}</div>}
@@ -11446,23 +11505,31 @@ function BestOfEuropeGraphic() {
               </button>
             ))}
           </div>
+          {goalStat && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {[["best", statKey === "goalsAgainst" ? "Best (fewest)" : statKey === "goalsFor" ? "Best (most)" : "Most goals"], ["worst", statKey === "goalsAgainst" ? "Worst (most)" : statKey === "goalsFor" ? "Worst (fewest)" : "Fewest goals"]].map(([id, label]) => (
+                <button key={id} onClick={() => setSide(id)} style={{ background: side === id ? "#4ade8022" : "none", border: `1px solid ${side === id ? "#4ade80" : "#2a2a3a"}`, borderRadius: 16, color: side === id ? "#4ade80" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "5px 14px" }}>{label}</button>
+              ))}
+              <button onClick={() => setPerGame(v => !v)} style={{ background: perGame ? "#60a5fa22" : "none", border: `1px solid ${perGame ? "#60a5fa" : "#2a2a3a"}`, borderRadius: 16, color: perGame ? "#60a5fa" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "5px 14px" }}>{perGame ? "✓ " : ""}Per game</button>
+            </div>
+          )}
 
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
             <div style={{ padding: "44px 18px 18px" }}>
               <div style={{ textAlign: "center", marginBottom: 4 }}>
-                <span style={{ fontSize: 20, fontWeight: 900, color: "#fbbf24", textTransform: "uppercase", letterSpacing: 2 }}>Best of Europe</span>
+                <span style={{ fontSize: 20, fontWeight: 900, color: "#fbbf24", textTransform: "uppercase", letterSpacing: 2 }}>{cardTitle}</span>
               </div>
               <div style={{ textAlign: "center", marginBottom: 18 }}>
-                <span style={{ fontSize: 11, color: activeStat.color, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1.5 }}>Ranked by {statTitle}{period === "this" && seasonLabel ? ` · ${seasonLabel}` : ""}</span>
+                <span style={{ fontSize: 11, color: activeStat.color, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1.5 }}>{statKey === "leagueTotals" ? statTitle : `Ranked by ${statTitle}`}{period === "this" && scope === "all" && shownLeagueCount ? ` · ${shownLeagueCount} leagues` : (period === "this" && seasonLabel ? ` · ${seasonLabel}` : "")}</span>
               </div>
 
               {sorted.map((t, i) => (
                 <div key={i} style={{ marginBottom: 12 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                    {t.logo && <img src={t.logo} alt="" crossOrigin="anonymous" style={{ width: 22, height: 22, objectFit: "contain", flexShrink: 0 }} />}
+                    {statKey !== "leagueTotals" && t.logo && <img src={t.logo} alt="" crossOrigin="anonymous" style={{ width: 22, height: 22, objectFit: "contain", flexShrink: 0 }} />}
                     <span style={{ fontSize: 13, fontWeight: 800, color: "#f0f0f0", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.team}</span>
-                    <span style={{ fontSize: 10, color: "#e2e8f0" }}>{t.leagueLabel}</span>
-                    <span style={{ fontSize: 17, fontWeight: 900, color: activeStat.color, minWidth: 26, textAlign: "right" }}>{t[statKey] ?? "—"}</span>
+                    <span style={{ fontSize: 10, color: "#e2e8f0" }}>{statKey === "leagueTotals" ? `${t.n} teams · ${t.matches} matches · ${usePerGame ? t.goals + " goals" : t.perMatch + " a match"}` : (scope === "all" ? `${t.leagueLabel} · ${t.played} played` : t.leagueLabel)}</span>
+                    <span style={{ fontSize: 17, fontWeight: 900, color: activeStat.color, minWidth: 26, textAlign: "right" }}>{statKey === "leagueTotals" ? fmt(lval(t)) : (usePerGame ? fmt(val(t)) : (t[statKey] ?? "—"))}</span>
                   </div>
                   <div style={{ height: 7, background: "#1a1a24", borderRadius: 4, overflow: "hidden" }}>
                     <div style={{ width: `${barPct(t)}%`, height: "100%", background: activeStat.color, borderRadius: 4 }} />
