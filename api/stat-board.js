@@ -34,6 +34,19 @@ const LEAGUES = {
   croatiahnl:   { id: 210, season: 2026, label: "Croatian HNL" },
   serbiasl:     { id: 286, season: 2026, label: "Serbian SuperLiga" },
   ukraine:      { id: 333, season: 2026, label: "Ukrainian Premier League" },
+  // More of Europe for the Best of Europe board. "country" is checked against the API answer, so a wrong id can never show up under the wrong name.
+  poland:       { id: 106, season: 2026, label: "Ekstraklasa", country: "Poland" },
+  sweden:       { id: 113, season: 2026, label: "Allsvenskan", calendar: true, country: "Sweden" },
+  romania:      { id: 283, season: 2026, label: "Romanian Liga I", country: "Romania" },
+  hungary:      { id: 271, season: 2026, label: "Hungarian NB I", country: "Hungary" },
+  bulgaria:     { id: 172, season: 2026, label: "Bulgarian First League", country: "Bulgaria" },
+  cyprus:       { id: 318, season: 2026, label: "Cypriot First Division", country: "Cyprus" },
+  ireland:      { id: 357, season: 2026, label: "League of Ireland", calendar: true, country: "Ireland" },
+  finland:      { id: 244, season: 2026, label: "Veikkausliiga", calendar: true, country: "Finland" },
+  slovakia:     { id: 332, season: 2026, label: "Slovak Super Liga", country: "Slovakia" },
+  slovenia:     { id: 373, season: 2026, label: "Slovenian PrvaLiga", country: "Slovenia" },
+  iceland:      { id: 164, season: 2026, label: "Icelandic Premier League", calendar: true, country: "Iceland" },
+  russia:       { id: 235, season: 2026, label: "Russian Premier League", country: "Russia" },
   ligue2:       { id: 62,  season: 2026, label: "Ligue 2" },
   bundesliga2:  { id: 79,  season: 2026, label: "2. Bundesliga" },
   serieb:       { id: 136, season: 2026, label: "Serie B" },
@@ -65,6 +78,10 @@ async function teamsHandler(req, res) {
     const standings = await get(`standings?league=${league.id}&season=${league.season}`);
     const groups = standings?.[0]?.league?.standings || [];
     const table = groups.flat();
+    if (league.country && standings?.[0]?.league?.country !== league.country) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(200).json({ available: false, league: league.label, error: "League id does not match the expected country" });
+    }
     if (!table.length) {
       res.setHeader("Cache-Control", "no-store");
       return res.status(200).json({ available: false, league: league.label });
