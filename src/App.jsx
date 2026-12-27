@@ -725,12 +725,13 @@ function AuthScreen({ onGuestMode }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [showEmail, setShowEmail] = useState(false);
   const handleEmail = async () => {
     if (!email || !password) { setError("Enter email and password."); return; }
     setLoading(true); setError(""); setMessage("");
     try {
       if (mode === "signup") {
-        setError("New signups are currently paused. Check back soon!");
+        setError("New email sign-ups are paused. Tap Continue with Google above to join.");
         setLoading(false);
         return;
       } else {
@@ -755,11 +756,19 @@ function AuthScreen({ onGuestMode }) {
           <div style={{ fontSize: 16, color: "#e2e8f0", marginTop: 4 }}>DATA-DRIVEN FOOTBALL INSIGHTS</div>
         </div>
         <div style={{ background: "#13131f", border: "1px solid #1e1e30", borderRadius: 16, padding: 24 }}>
-          <button onClick={handleGoogle} disabled={loading} style={{ width: "100%", background: "#fff", border: "none", borderRadius: 10, color: "#111", cursor: "pointer", fontSize: 17, fontWeight: 700, padding: "13px 20px", marginBottom: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, fontFamily: "inherit" }}>
-            <svg width="18" height="18" viewBox="0 0 18 18"><path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.875 2.684-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 6.29C4.672 4.163 6.656 3.58 9 3.58z"/></svg>
+          <button onClick={handleGoogle} disabled={loading} style={{ width: "100%", background: "#fff", border: "none", borderRadius: 10, color: "#111", cursor: "pointer", fontSize: 18, fontWeight: 700, padding: "16px 20px", marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, fontFamily: "inherit" }}>
+            <svg width="20" height="20" viewBox="0 0 18 18"><path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.875 2.684-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 6.29C4.672 4.163 6.656 3.58 9 3.58z"/></svg>
             Continue with Google
           </button>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
+          <div style={{ textAlign: "center", fontSize: 13, color: "#94a3b8", lineHeight: 1.5 }}>Free to join. Uses your Google name and email only, and we never post for you.</div>
+          {error && !showEmail && <div style={{ color: "#f87171", fontSize: 15, marginTop: 12, textAlign: "center" }}>{error}</div>}
+          {!showEmail && (
+            <div style={{ textAlign: "center", marginTop: 18 }}>
+              <button onClick={() => setShowEmail(true)} style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontFamily: "inherit", fontSize: 14, textDecoration: "underline" }}>Already a member? Sign in with email</button>
+            </div>
+          )}
+          {showEmail && (<>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "18px 0 16px" }}>
             <div style={{ flex: 1, height: 1, background: "#1e1e30" }} />
             <span style={{ color: "#e2e8f0", fontSize: 15 }}>or</span>
             <div style={{ flex: 1, height: 1, background: "#1e1e30" }} />
@@ -774,6 +783,7 @@ function AuthScreen({ onGuestMode }) {
           <div style={{ textAlign: "center", fontSize: 16, color: "#e2e8f0" }}>
             {mode === "login" ? null : (<>Already have an account? <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={{ background: "none", border: "none", color: "#4ade80", cursor: "pointer", fontFamily: "inherit", fontSize: 16, fontWeight: 700 }}>Sign in</button></>)}
           </div>
+          </>)}
         </div>
         <button onClick={onGuestMode} style={{ width: "100%", background: "none", border: "1px solid #2a2a3a", borderRadius: 10, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 15, fontWeight: 700, padding: "13px", marginTop: 14 }}>
           ⚡ Try Predict without an account
@@ -785,7 +795,7 @@ function AuthScreen({ onGuestMode }) {
 export default function FootballPredictor() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [showLanding, setShowLanding] = useState(true);
+  const [showLanding, setShowLanding] = useState(() => !(typeof window !== "undefined" && /^\/join\/?$/.test(window.location.pathname)));
   const [showTeamCompare, setShowTeamCompare] = useState(false);
   const [guestMode, setGuestMode] = useState(false);
   const [tab, setTab] = useState("predict");
