@@ -2659,6 +2659,11 @@ function YearGraphic({ supabase }) {
             </select>
             <button onClick={() => next(1)} style={{ ...sel, cursor: "pointer", fontWeight: 800 }}>▶</button>
           </div>
+          <button onClick={() => {
+            const top = list.slice(0, 10).map(x => ({ rank: x.rank, username: x.username, points: x.points, bonus: x.bonus, picks: x.points - x.bonus, predictions: x.n, exact: x.exact, right: x.right, hit: x.hit, streak: x.streak, bestCall: x.bestCall }));
+            const blob = new Blob([JSON.stringify({ year, mode: only ? "curated only" : "all scored picks", members: list.length, top }, null, 2)], { type: "application/json" });
+            const a2 = document.createElement("a"); a2.href = URL.createObjectURL(blob); a2.download = `deep433-year-top10-${year}.json`; a2.click();
+          }} style={{ ...sel, cursor: "pointer", fontWeight: 800, fontSize: 14 }}>⬇ Save top 10 data (for the video)</button>
         </>
       )}
       {list && !list.length && <div style={{ color: "#fbbf24", fontSize: 14 }}>No members on curated matches only. Switch to All scored picks.</div>}
