@@ -1,153 +1,111 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-// Nationality -> ISO code for flag images (flagcdn.com), covers common WC nations
-const NATION_FLAG_CODES = {
-  "Argentina": "ar", "France": "fr", "Brazil": "br", "England": "gb-eng",
-  "Spain": "es", "Portugal": "pt", "Germany": "de", "Netherlands": "nl",
-  "Belgium": "be", "Croatia": "hr", "Morocco": "ma", "Italy": "it",
-  "Uruguay": "uy", "Colombia": "co", "Senegal": "sn", "Japan": "jp",
-  "Korea Republic": "kr", "USA": "us", "Mexico": "mx", "Switzerland": "ch",
-  "Denmark": "dk", "Ecuador": "ec", "Poland": "pl", "Ghana": "gh",
-  "Nigeria": "ng", "Egypt": "eg", "Algeria": "dz", "Tunisia": "tn",
-  "Norway": "no", "Sweden": "se", "Austria": "at", "Wales": "gb-wls",
-  "Scotland": "gb-sct", "Ukraine": "ua", "Serbia": "rs", "Turkey": "tr",
+// ─── helpers ───────────────────────────────────────────────────────────────
+const norm = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const pairKey = (h, a) => `${norm(h)}|${norm(a)}`;
+const localDateString = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const LEAGUE_LABELS = {
+  pl: "Premier League", laliga: "La Liga", seriea: "Serie A", bundesliga: "Bundesliga", ligue1: "Ligue 1",
+  ucl: "Champions League", uel: "Europa League", championship: "Championship", leaguecup: "League Cup",
 };
+function timeLabel(statusRaw, elapsed) {
+  switch (statusRaw) {
+    case "1H": return elapsed ? `${elapsed}'` : "1H";
+    case "HT": return "HT";
+    case "2H": return elapsed > 90 ? `90+${elapsed - 90}'` : elapsed ? `${elapsed}'` : "2H";
+    case "ET": return elapsed ? `${elapsed}'` : "ET";
+    case "BT": return "BT";
+    case "P": return "Pens";
+    case "INT": return "INT";
+    default: return statusRaw || "LIVE";
+  }
+}
+function dayWord(iso) {
+  const d = new Date(iso); const now = new Date();
+  const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const d0 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((d0 - t0) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
+const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "");
 
-// ─── STATIC STATS — hardcoded since this data is final/unchanging ──────────
-// World Cup 2026 and the 2025-26 European season are both finished — no live
-// API needed. PLACEHOLDER VALUES BELOW: replace with real numbers once
-// Joseph provides them, then this comment can be removed.
-const STATIC_STATS = {
-  scorers: [
-    { name: "Kylian Mbappé", nationality: "France", apps: 8, goals: 10 },
-    { name: "L. Messi", nationality: "Argentina", apps: 7, goals: 8 },
-    { name: "J. Bellingham", nationality: "England", apps: 8, goals: 7 },
-    { name: "E. Haaland", nationality: "Norway", apps: 5, goals: 7 },
-    { name: "O. Dembélé, H. Kane", nationality: "", goals: 6 },
-  ],
-  assists: [
-    { name: "M. Olise", nationality: "France", apps: 8, assists: 7 },
-    { name: "Kylian Mbappé", nationality: "France", apps: 8, assists: 4 },
-    { name: "L. Messi", nationality: "Argentina", apps: 8, assists: 4 },
-    { name: "Brahim Díaz", nationality: "Morocco", apps: 6, assists: 4 },
-    { name: "Bruno Guimarães", nationality: "Brazil", apps: 5, assists: 4 },
-  ],
-  cleanSheets: [
-    { team: "Arsenal", logo: "", cleanSheets: 19 },
-    { team: "Inter", logo: "", cleanSheets: 18 },
-    { team: "Paris Saint-Germain", logo: "", cleanSheets: 18 },
-    { team: "Manchester City", logo: "", cleanSheets: 16 },
-    { team: "Barcelona", logo: "", cleanSheets: 15 },
-  ],
-  topGoals: [
-    { team: "Bayern München", logo: "", goalsFor: 122 },
-    { team: "Barcelona", logo: "", goalsFor: 95 },
-    { team: "Inter", logo: "", goalsFor: 89 },
-    { team: "Manchester City", logo: "", goalsFor: 77 },
-    { team: "Real Madrid", logo: "", goalsFor: 77 },
-  ],
-  wins: [
-    { team: "Barcelona", logo: "", wins: 31 },
-    { team: "Bayern München", logo: "", wins: 28 },
-    { team: "Real Madrid", logo: "", wins: 27 },
-    { team: "Inter", logo: "", wins: 27 },
-    { team: "Arsenal", logo: "", wins: 26 },
-  ],
-  goalsConceded: [
-    { team: "Arsenal", logo: "", goalsAgainst: 27 },
-    { team: "Paris Saint-Germain", logo: "", goalsAgainst: 29 },
-    { team: "Borussia Dortmund", logo: "", goalsAgainst: 34 },
-    { team: "Man City, Real Madrid, Inter, Lens", logo: "", goalsAgainst: 35 },
-    { team: "Barcelona, Napoli, Bayern München", logo: "", goalsAgainst: 36 },
-  ],
-  // Real, verified data (researched earlier)
-  plRecordSignings: [
-    { player: "Alexander Isak", club: "Liverpool", fee: "£125m" },
-    { player: "Morgan Rogers", club: "Chelsea", fee: "£117m" },
-    { player: "Florian Wirtz", club: "Liverpool", fee: "£116.5m" },
-    { player: "Elliot Anderson", club: "Man City", fee: "£116m" },
-    { player: "Moises Caicedo", club: "Chelsea", fee: "£115m" },
-  ],
-  // PLACEHOLDER — replace with real data
-  plTopScorers2526: [
-    { name: "E. Haaland", team: "Manchester City", goals: 27 },
-    { name: "Thiago", team: "Brentford", goals: 22 },
-    { name: "João Pedro", team: "Chelsea", goals: 15 },
-    { name: "O. Watkins", team: "Aston Villa", goals: 14 },
-    { name: "M. Gibbs-White", team: "Nottingham Forest", goals: 14 },
-  ],
-  // PLACEHOLDER — replace with real data
-  mvp: [
-    { name: "Erling Haaland", team: "Manchester City", value: "€220m" },
-    { name: "Lamine Yamal", team: "FC Barcelona", value: "€220m" },
-    { name: "Kylian Mbappé", team: "Real Madrid", value: "€200m" },
-    { name: "Michael Olise", team: "Bayern Munich", value: "€170m" },
-    { name: "Jude Bellingham", team: "Real Madrid", value: "€160m" },
-  ],
-  // PLACEHOLDER — replace with real data
-  youngMvp: [
-    { name: "Player Name", team: "Team", age: 0, value: "€0m" },
-    { name: "Player Name", team: "Team", age: 0, value: "€0m" },
-    { name: "Player Name", team: "Team", age: 0, value: "€0m" },
-    { name: "Player Name", team: "Team", age: 0, value: "€0m" },
-    { name: "Player Name", team: "Team", age: 0, value: "€0m" },
-  ],
-  // PLACEHOLDER — single winner, replace with real data
-  ballonDor: { name: "Ousmane Dembélé", team: "Paris Saint-Germain", year: "2025" },
-};
-
-function useFixtures(leagueId) {
+// Today's scores for every league, one request, refreshed every 2 minutes.
+function useLiveScores() {
   const [fixtures, setFixtures] = useState([]);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     let ignore = false;
-    setLoaded(false);
     async function load() {
       try {
-        const r = await fetch(`/api/fixtures?leagueId=${leagueId}&full=true`);
+        const r = await fetch(`/api/live-scores?leagueId=all&date=${localDateString()}`);
         const d = await r.json();
-        const all = d.fixtures || [];
+        if (!ignore) setFixtures(d.fixtures || []);
+      } catch { if (!ignore) setFixtures([]); }
+      if (!ignore) setLoaded(true);
+    }
+    load();
+    const t = setInterval(load, 120000);
+    return () => { ignore = true; clearInterval(t); };
+  }, []);
+  return { fixtures, loaded };
+}
 
-        // Prioritize fixtures that haven't been played yet, soonest first —
-        // full=true returns the whole season, so without this the widget
-        // could show random past matches instead of what's coming up next.
-        const upcoming = all.filter(f => f.status !== "finished").sort((a, b) => new Date(a.date) - new Date(b.date));
-        const recent = all.filter(f => f.status === "finished").sort((a, b) => new Date(b.date) - new Date(a.date));
-        const ordered = upcoming.length > 0 ? upcoming : recent;
-
-        if (!ignore) setFixtures(ordered.slice(0, 6));
-      } catch {
-        if (!ignore) setFixtures([]);
-      }
+// Curated matches: the same four tables the Predict tab reads.
+function useCurated(supabase) {
+  const [rows, setRows] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let ignore = false;
+    async function load() {
+      if (!supabase) { setLoaded(true); return; }
+      try {
+        const tables = ["leaderboard_fixtures", "euro_fixtures", "monday_fixtures", "daily_fixtures"];
+        const res = await Promise.all(tables.map(t => supabase.from(t).select("home_team, away_team, kickoff, league_label")));
+        const seen = new Set(); const out = [];
+        res.forEach(r => (r.data || []).forEach(x => {
+          if (!x.home_team || !x.away_team || !x.kickoff) return;
+          const k = pairKey(x.home_team, x.away_team);
+          if (seen.has(k)) return; seen.add(k); out.push(x);
+        }));
+        if (!ignore) setRows(out);
+      } catch { if (!ignore) setRows([]); }
       if (!ignore) setLoaded(true);
     }
     load();
     return () => { ignore = true; };
-  }, [leagueId]);
-  return { fixtures, loaded };
+  }, [supabase]);
+  return { rows, loaded };
 }
 
-export default function LandingPage({ onGetStarted, onTeamCompare }) {
+function Crest({ src, size = 20 }) {
+  if (!src) return <span style={{ width: size, height: size, flexShrink: 0 }} />;
+  return <img src={src} alt="" width={size} height={size} style={{ objectFit: "contain", flexShrink: 0 }} />;
+}
 
-  const [fixtureLeague, setFixtureLeague] = useState("pl");
-  const [cupsMenuOpen, setCupsMenuOpen] = useState(false);
-  const { fixtures, loaded: fixturesLoaded } = useFixtures(fixtureLeague);
-  const [statsView, setStatsView] = useState("scorers");
-  const FIXTURE_LEAGUES = [
-    { id: "pl", label: "Premier League", emoji: "🏴󠁧󠁢󠁥󠁮󠁧󠁿" },
-    { id: "laliga", label: "La Liga", emoji: "🇪🇸" },
-    { id: "seriea", label: "Serie A", emoji: "🇮🇹" },
-    { id: "bundesliga", label: "Bundesliga", emoji: "🇩🇪" },
-    { id: "ligue1", label: "Ligue 1", emoji: "🇫🇷" },
-    { id: "ucl", label: "Champions League", emoji: "🏆" },
-  ];
+export default function LandingPage({ onGetStarted, onTeamCompare, supabase }) {
+  const { fixtures: live, loaded: liveLoaded } = useLiveScores();
+  const { rows: curatedRows, loaded: curatedLoaded } = useCurated(supabase);
 
-  const FIXTURE_CUPS = [
-    { id: "communityshield", label: "Community Shield", emoji: "🏴󠁧󠁢󠁥󠁮󠁧󠁿" },
-    { id: "dflsupercup", label: "DFL-Supercup", emoji: "🇩🇪" },
-    { id: "tropheedeschampions", label: "Trophée des Champions", emoji: "🇫🇷" },
-    { id: "supercoppa", label: "Supercoppa Italiana", emoji: "🇮🇹" },
-  ];
+  // Curated list: still to play, or kicked off in the last 3 hours (so live games stay visible), soonest first.
+  const curated = useMemo(() => {
+    const byPair = {};
+    live.forEach(f => { byPair[pairKey(f.home, f.away)] = f; });
+    const now = Date.now();
+    return curatedRows
+      .filter(r => new Date(r.kickoff).getTime() > now - 3 * 3600e3)
+      .sort((a, b) => new Date(a.kickoff) - new Date(b.kickoff))
+      .slice(0, 8)
+      .map(r => ({ ...r, live: byPair[pairKey(r.home_team, r.away_team)] }));
+  }, [curatedRows, live]);
+
+  // Live scores list: live first, then coming up, then finished.
+  const scores = useMemo(() => {
+    const rank = (f) => (f.status === "live" ? 0 : f.status === "finished" ? 2 : 1);
+    return [...live].sort((a, b) => rank(a) - rank(b) || new Date(a.kickoff) - new Date(b.kickoff)).slice(0, 12);
+  }, [live]);
+  const liveCount = live.filter(f => f.status === "live").length;
 
   return (
     <div style={{ minHeight: "100vh", background: "#0a0010", color: "#f0f0f0", fontFamily: "'Inter','Helvetica Neue',sans-serif", overflowX: "hidden" }}>
@@ -191,13 +149,13 @@ export default function LandingPage({ onGetStarted, onTeamCompare }) {
         </div>
       </nav>
 
-      {/* HERO — compact strip, fixtures/predictions are the real front door */}
+      {/* HERO */}
       <section style={{ padding: "90px 24px 20px", maxWidth: 900, margin: "0 auto", textAlign: "center" }}>
         <div className="hero-title" style={{ fontSize: 20, fontWeight: 800, color: "#f0f0f0", lineHeight: 1.4, marginBottom: 10 }}>
           The data has spoken. <span style={{ color: "#7c3aed" }}>The AI has its call.</span> <span style={{ color: "#4ade80" }}>What's yours?</span>
         </div>
         <p style={{ fontSize: 14, color: "#94a3b8", lineHeight: 1.5, marginBottom: 0 }}>
-          Powered by real football data — stats, records, and predictions in one place.
+          Predict free, beat the AI and climb the leaderboard.
         </p>
         <div style={{ margin: "18px auto 0", maxWidth: 520, background: "linear-gradient(135deg,#1a1405,#0d0018)", border: "1px solid #f59e0b66", borderRadius: 16, padding: "18px 20px", textAlign: "center", boxShadow: "0 0 30px rgba(245,158,11,0.12)" }}>
           <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 2, color: "#f59e0b", marginBottom: 6 }}>JANUARY TO MAY</div>
@@ -207,331 +165,117 @@ export default function LandingPage({ onGetStarted, onTeamCompare }) {
         </div>
       </section>
 
-      {/* FIXTURES — now the first section visitors see */}
-      <section style={{ maxWidth: 900, margin: "0 auto", padding: "20px 20px 40px" }}>
-        <div style={{ textAlign: "center", marginBottom: 20 }}>
-          <div style={{ fontSize: 26, fontWeight: 900, color: "#f0f0f0" }}>Upcoming Fixtures</div>
+      {/* CURATED MATCHES */}
+      <section style={{ maxWidth: 900, margin: "0 auto", padding: "24px 20px 10px" }}>
+        <div style={{ textAlign: "center", marginBottom: 16 }}>
+          <div style={{ fontSize: 26, fontWeight: 900, color: "#f0f0f0" }}>Curated Matches</div>
+          <div style={{ fontSize: 14, color: "#94a3b8", marginTop: 4 }}>Hand-picked matches to predict, free.</div>
         </div>
-
-        <div style={{ display: "flex", gap: 6, justifyContent: "center", flexWrap: "wrap", marginBottom: 24, position: "relative" }}>
-          {FIXTURE_LEAGUES.map(l => (
-            <button
-              key={l.id}
-              onClick={() => { setFixtureLeague(l.id); setCupsMenuOpen(false); }}
-              style={{
-                background: fixtureLeague === l.id ? "#4ade8022" : "none",
-                border: `1px solid ${fixtureLeague === l.id ? "#4ade80" : "#2a1f4a"}`,
-                borderRadius: 20, color: fixtureLeague === l.id ? "#4ade80" : "#94a3b8",
-                cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, padding: "6px 14px",
-              }}
-            >
-              {l.emoji} {l.label}
-            </button>
-          ))}
-
-          {/* Cups folded into one dropdown */}
-          <div style={{ position: "relative" }}>
-            <button
-              onClick={() => setCupsMenuOpen(o => !o)}
-              style={{
-                background: FIXTURE_CUPS.some(c => c.id === fixtureLeague) ? "#4ade8022" : "none",
-                border: `1px solid ${FIXTURE_CUPS.some(c => c.id === fixtureLeague) ? "#4ade80" : "#2a1f4a"}`,
-                borderRadius: 20, color: FIXTURE_CUPS.some(c => c.id === fixtureLeague) ? "#4ade80" : "#94a3b8",
-                cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, padding: "6px 14px",
-              }}
-            >
-              🏆 Cups {cupsMenuOpen ? "▲" : "▼"}
-            </button>
-            {cupsMenuOpen && (
-              <div style={{ position: "absolute", top: "110%", left: "50%", transform: "translateX(-50%)", zIndex: 20, background: "#13102a", border: "1px solid #2a1f4a", borderRadius: 10, padding: 6, display: "flex", flexDirection: "column", gap: 4, minWidth: 200 }}>
-                {FIXTURE_CUPS.map(c => (
-                  <button
-                    key={c.id}
-                    onClick={() => { setFixtureLeague(c.id); setCupsMenuOpen(false); }}
-                    style={{
-                      background: fixtureLeague === c.id ? "#4ade8022" : "none",
-                      border: "none", borderRadius: 8, color: fixtureLeague === c.id ? "#4ade80" : "#f0f0f0",
-                      cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, padding: "8px 12px", textAlign: "left",
-                    }}
-                  >
-                    {c.emoji} {c.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {!fixturesLoaded && <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 14 }}>Loading fixtures…</div>}
-        {fixturesLoaded && fixtures.length === 0 && (
-          <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 14 }}>No upcoming fixtures found for this competition right now.</div>
+        {!curatedLoaded && <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 14 }}>Loading matches…</div>}
+        {curatedLoaded && curated.length === 0 && (
+          <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 14, background: "#13102a", border: "1px solid #2a1f4a", borderRadius: 12, padding: "18px 16px" }}>No curated matches right now. New ones appear here whenever they are available.</div>
         )}
-
-        {(() => {
-          const groups = {};
-          fixtures.forEach(f => {
-            if (!groups[f.date]) groups[f.date] = [];
-            groups[f.date].push(f);
-          });
-          const dateFormatter = (d) => new Date(d).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
-          const timeFormatter = (iso) => iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
-
-          return Object.keys(groups).map(date => (
-            <div key={date} style={{ marginBottom: 20 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "#a78bfa", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
-                {dateFormatter(date)}
-              </div>
-              <div style={{ display: "grid", gap: 10 }}>
-                {groups[date].map((f, i) => (
-                  <div key={i} style={{ background: "#13102a", border: "1px solid #2a1f4a", borderRadius: 12, padding: "14px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: "#f0f0f0" }}>{f.home} <span style={{ color: "#94a3b8" }}>vs</span> {f.away}</div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                      <span style={{ fontSize: 13, color: "#94a3b8" }}>{timeFormatter(f.kickoff)}</span>
-                      {f.status === "finished" ? (
-                        <span style={{ fontSize: 14, fontWeight: 800, color: "#4ade80" }}>{f.fulltimeScore?.home}-{f.fulltimeScore?.away}</span>
-                      ) : (
-                        <button onClick={onGetStarted} style={{ background: "#4ade80", border: "none", borderRadius: 6, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 800, padding: "5px 12px" }}>Predict →</button>
-                      )}
-                    </div>
+        <div style={{ display: "grid", gap: 10 }}>
+          {curated.map((r, i) => {
+            const lf = r.live;
+            const isLive = lf?.status === "live";
+            const isDone = lf?.status === "finished";
+            return (
+              <div key={i} style={{ background: "#13102a", border: `1px solid ${isLive ? "#ef444455" : "#2a1f4a"}`, borderRadius: 12, padding: "12px 16px", display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ width: 74, flexShrink: 0 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: isLive ? "#ef4444" : "#4ade80", letterSpacing: 0.4 }}>{isLive ? `🔴 ${timeLabel(lf.statusRaw, lf.elapsed)}` : isDone ? "FT" : dayWord(r.kickoff)}</div>
+                  <div style={{ fontSize: 13, color: "#94a3b8", marginTop: 2 }}>{isLive || isDone ? "" : clock(r.kickoff)}</div>
+                </div>
+                <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 15, fontWeight: 800, color: "#f0f0f0" }}>
+                    <Crest src={lf?.homeLogo} size={18} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.home_team}</span>
+                    {(isLive || isDone) && <span style={{ marginLeft: "auto", color: isLive ? "#ef4444" : "#e2e8f0" }}>{lf.score?.home ?? 0}</span>}
                   </div>
-                ))}
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 15, fontWeight: 800, color: "#f0f0f0", marginTop: 3 }}>
+                    <Crest src={lf?.awayLogo} size={18} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.away_team}</span>
+                    {(isLive || isDone) && <span style={{ marginLeft: "auto", color: isLive ? "#ef4444" : "#e2e8f0" }}>{lf.score?.away ?? 0}</span>}
+                  </div>
+                  {r.league_label && <div style={{ fontSize: 10.5, color: "#818cf8", fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.5, marginTop: 4 }}>{r.league_label}</div>}
+                </div>
+                {!isDone && !isLive && <button onClick={onGetStarted} style={{ background: "#4ade80", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 800, padding: "8px 14px", flexShrink: 0 }}>Predict →</button>}
               </div>
-            </div>
-          ));
-        })()}
-
-        <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 28 }}>
+            );
+          })}
+        </div>
+        <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 22 }}>
           <button className="cta-btn" onClick={onGetStarted}>⚡ Predict a Match</button>
           <button className="cta-btn-purple" onClick={onTeamCompare}>⚔️ Team Compare</button>
-          <a href="/blog" className="ghost-btn">📰 Read the Latest</a>
-          <a href="/leaderboard" className="ghost-btn">🏆 Community Leaderboard</a>
-          <a href="/submit" className="ghost-btn">✍️ Write & Get Paid</a>
         </div>
       </section>
 
-      {/* STATS WIDGET — now shown after Fixtures, single toggle-based card, static data (no API) */}
-      <section style={{ maxWidth: 560, margin: "0 auto", padding: "10px 20px 40px" }}>
-        <div style={{ background: "#13102a", border: "1px solid #2a1f4a", borderRadius: 16, padding: 22, position: "relative", overflow: "hidden" }}>
-          <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 3, background: "linear-gradient(90deg,#4ade80,#a855f7,#f59e0b)" }} />
-
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
-            <div>
-              <div style={{ fontSize: 16, fontWeight: 900, color: "#f0f0f0" }}>📊 Records</div>
-              <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 4, lineHeight: 1.5 }}>
-                World Cup stats, Europe's best, market values, and Premier League history — all in one place.
+      {/* LIVE SCORES */}
+      <section style={{ maxWidth: 900, margin: "0 auto", padding: "40px 20px 40px" }}>
+        <div style={{ textAlign: "center", marginBottom: 16 }}>
+          <div style={{ fontSize: 26, fontWeight: 900, color: "#f0f0f0" }}>Live Scores</div>
+          <div style={{ fontSize: 14, color: "#94a3b8", marginTop: 4 }}>{liveCount > 0 ? `${liveCount} live now · updates every 2 minutes` : "Today's matches across the major leagues"}</div>
+        </div>
+        {!liveLoaded && <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 14 }}>Loading scores…</div>}
+        {liveLoaded && scores.length === 0 && (
+          <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 14, background: "#13102a", border: "1px solid #2a1f4a", borderRadius: 12, padding: "18px 16px" }}>No matches today. Check back on matchday.</div>
+        )}
+        <div style={{ display: "grid", gap: 8 }}>
+          {scores.map((f, i) => {
+            const isLive = f.status === "live";
+            const isDone = f.status === "finished";
+            return (
+              <div key={i} style={{ background: "#13102a", border: `1px solid ${isLive ? "#ef444455" : "#2a1f4a"}`, borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 52, flexShrink: 0, fontSize: 12, fontWeight: 800, color: isLive ? "#ef4444" : isDone ? "#e2e8f0" : "#4ade80" }}>{isLive ? timeLabel(f.statusRaw, f.elapsed) : isDone ? (f.statusRaw === "AET" ? "AET" : f.statusRaw === "PEN" ? "PEN" : "FT") : clock(f.kickoff)}</div>
+                <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, minWidth: 0 }}>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: "#f0f0f0", textAlign: "right", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.home}</span>
+                  <Crest src={f.homeLogo} size={18} />
+                </div>
+                <div style={{ minWidth: 46, textAlign: "center", fontSize: 15, fontWeight: 900, color: isLive ? "#ef4444" : "#f0f0f0", flexShrink: 0 }}>{isLive || isDone ? `${f.score?.home ?? 0}-${f.score?.away ?? 0}` : "v"}</div>
+                <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                  <Crest src={f.awayLogo} size={18} />
+                  <span style={{ fontSize: 14, fontWeight: 700, color: "#f0f0f0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.away}</span>
+                </div>
               </div>
-            </div>
-            <img src="/deep433.jpg" alt="Deep433" style={{ width: 24, height: 24, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
-          </div>
-
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 13, color: "#a78bfa", fontWeight: 700, marginTop: 4 }}>
-              {statsView === "scorers" && "World Cup Top Scorers"}
-              {statsView === "assists" && "World Cup Top Assists"}
-              {statsView === "cleanSheets" && "Best of Europe · Clean Sheets"}
-              {statsView === "topGoals" && "Best of Europe · Top Goals"}
-              {statsView === "wins" && "Best of Europe · Most Wins"}
-              {statsView === "goalsConceded" && "Best of Europe · Fewest Goals Conceded"}
-              {statsView === "plRecordSignings" && "Premier League · Record Signings"}
-              {statsView === "plTopScorers2526" && "Premier League · Top Scorers 2025/26"}
-              {statsView === "mvp" && "Most Valuable Players"}
-              {statsView === "youngMvp" && "Most Valuable Young Players"}
-              {statsView === "ballonDor" && "Current Ballon d'Or Winner"}
-            </div>
-            <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 2 }}>
-              {(statsView === "scorers" || statsView === "assists") && "2026 Tournament"}
-              {(statsView === "cleanSheets" || statsView === "topGoals" || statsView === "wins" || statsView === "goalsConceded" || statsView === "plTopScorers2526") && "2025/2026 Season"}
-              {statsView === "plRecordSignings" && "All-Time"}
-              {(statsView === "mvp" || statsView === "youngMvp" || statsView === "ballonDor") && "Current"}
-            </div>
-          </div>
-
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
-            {[
-              { id: "scorers", label: "Scorers", emoji: "🥇", color: "#fbbf24" },
-              { id: "assists", label: "Assists", emoji: "🎯", color: "#a855f7" },
-              { id: "cleanSheets", label: "Clean Sheets", emoji: "🧤", color: "#60a5fa" },
-              { id: "topGoals", label: "Top Goals", emoji: "⚽", color: "#4ade80" },
-              { id: "wins", label: "Wins", emoji: "🏆", color: "#fbbf24" },
-              { id: "goalsConceded", label: "Fewest Conceded", emoji: "🛡️", color: "#4ade80" },
-              { id: "plRecordSignings", label: "PL Record Fees", emoji: "💰", color: "#4ade80" },
-              { id: "plTopScorers2526", label: "PL Scorers 25/26", emoji: "⚡", color: "#4ade80" },
-              { id: "mvp", label: "Most Valuable", emoji: "💎", color: "#60a5fa" },
-              { id: "youngMvp", label: "Most Valuable U21", emoji: "🌟", color: "#a855f7" },
-              { id: "ballonDor", label: "Ballon d'Or", emoji: "🏆", color: "#fbbf24" },
-            ].map(btn => (
-              <button
-                key={btn.id}
-                onClick={() => setStatsView(btn.id)}
-                style={{
-                  background: statsView === btn.id ? `${btn.color}22` : "none",
-                  border: `1px solid ${statsView === btn.id ? btn.color : "#2a1f4a"}`,
-                  borderRadius: 20, color: statsView === btn.id ? btn.color : "#94a3b8",
-                  cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "6px 12px",
-                }}
-              >
-                {btn.emoji} {btn.label}
-              </button>
-            ))}
-          </div>
-
-          <div>
-            {(statsView === "scorers" ? STATIC_STATS.scorers : []).map((p, i) => (
-              statsView === "scorers" && (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < 4 ? "1px solid #1e1830" : "none" }}>
-                  <span style={{ fontSize: 14, color: "#f0f0f0", display: "flex", alignItems: "center", gap: 6 }}>
-                    {NATION_FLAG_CODES[p.nationality] && <img src={`https://flagcdn.com/w20/${NATION_FLAG_CODES[p.nationality]}.png`} alt="" style={{ width: 16, height: 12, objectFit: "cover", borderRadius: 2 }} />}
-                    {i + 1}. {p.name} {p.apps && <span style={{ color: "#94a3b8", fontSize: 12 }}>· {p.apps} apps</span>}
-                  </span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: "#fbbf24" }}>{p.goals}</span>
-                </div>
-              )
-            ))}
-            {(statsView === "assists" ? STATIC_STATS.assists : []).map((p, i) => (
-              statsView === "assists" && (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < 4 ? "1px solid #1e1830" : "none" }}>
-                  <span style={{ fontSize: 14, color: "#f0f0f0", display: "flex", alignItems: "center", gap: 6 }}>
-                    {NATION_FLAG_CODES[p.nationality] && <img src={`https://flagcdn.com/w20/${NATION_FLAG_CODES[p.nationality]}.png`} alt="" style={{ width: 16, height: 12, objectFit: "cover", borderRadius: 2 }} />}
-                    {i + 1}. {p.name} {p.apps && <span style={{ color: "#94a3b8", fontSize: 12 }}>· {p.apps} apps</span>}
-                  </span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: "#a855f7" }}>{p.assists}</span>
-                </div>
-              )
-            ))}
-            {(statsView === "cleanSheets" ? STATIC_STATS.cleanSheets : []).map((t, i) => (
-              statsView === "cleanSheets" && (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < 4 ? "1px solid #1e1830" : "none" }}>
-                  <span style={{ fontSize: 14, color: "#f0f0f0", display: "flex", alignItems: "center", gap: 6 }}>
-                    {t.logo && <img src={t.logo} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />}
-                    {i + 1}. {t.team}
-                  </span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: "#60a5fa" }}>{t.cleanSheets}</span>
-                </div>
-              )
-            ))}
-            {(statsView === "topGoals" ? STATIC_STATS.topGoals : []).map((t, i) => (
-              statsView === "topGoals" && (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < 4 ? "1px solid #1e1830" : "none" }}>
-                  <span style={{ fontSize: 14, color: "#f0f0f0", display: "flex", alignItems: "center", gap: 6 }}>
-                    {t.logo && <img src={t.logo} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />}
-                    {i + 1}. {t.team}
-                  </span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: "#4ade80" }}>{t.goalsFor}</span>
-                </div>
-              )
-            ))}
-            {(statsView === "wins" ? STATIC_STATS.wins : []).map((t, i) => (
-              statsView === "wins" && (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < 4 ? "1px solid #1e1830" : "none" }}>
-                  <span style={{ fontSize: 14, color: "#f0f0f0", display: "flex", alignItems: "center", gap: 6 }}>
-                    {t.logo && <img src={t.logo} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />}
-                    {i + 1}. {t.team}
-                  </span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: "#fbbf24" }}>{t.wins}</span>
-                </div>
-              )
-            ))}
-            {(statsView === "goalsConceded" ? STATIC_STATS.goalsConceded : []).map((t, i) => (
-              statsView === "goalsConceded" && (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < 4 ? "1px solid #1e1830" : "none" }}>
-                  <span style={{ fontSize: 14, color: "#f0f0f0", display: "flex", alignItems: "center", gap: 6 }}>
-                    {t.logo && <img src={t.logo} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />}
-                    {i + 1}. {t.team}
-                  </span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: "#f87171" }}>{t.goalsAgainst}</span>
-                </div>
-              )
-            ))}
-            {(statsView === "plRecordSignings" ? STATIC_STATS.plRecordSignings : []).map((p, i) => (
-              statsView === "plRecordSignings" && (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < 4 ? "1px solid #1e1830" : "none" }}>
-                  <span style={{ fontSize: 14, color: "#f0f0f0" }}>{i + 1}. {p.player} <span style={{ color: "#94a3b8", fontSize: 12 }}>· {p.club}</span></span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: "#fbbf24" }}>{p.fee}</span>
-                </div>
-              )
-            ))}
-            {(statsView === "plTopScorers2526" ? STATIC_STATS.plTopScorers2526 : []).map((p, i) => (
-              statsView === "plTopScorers2526" && (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < 4 ? "1px solid #1e1830" : "none" }}>
-                  <span style={{ fontSize: 14, color: "#f0f0f0" }}>{i + 1}. {p.name} <span style={{ color: "#94a3b8", fontSize: 12 }}>· {p.team}</span></span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: "#4ade80" }}>{p.goals}</span>
-                </div>
-              )
-            ))}
-            {(statsView === "mvp" ? STATIC_STATS.mvp : []).map((p, i) => (
-              statsView === "mvp" && (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < 4 ? "1px solid #1e1830" : "none" }}>
-                  <span style={{ fontSize: 14, color: "#f0f0f0" }}>{i + 1}. {p.name} <span style={{ color: "#94a3b8", fontSize: 12 }}>· {p.team}</span></span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: "#60a5fa" }}>{p.value}</span>
-                </div>
-              )
-            ))}
-            {(statsView === "youngMvp" ? STATIC_STATS.youngMvp : []).map((p, i) => (
-              statsView === "youngMvp" && (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < 4 ? "1px solid #1e1830" : "none" }}>
-                  <span style={{ fontSize: 14, color: "#f0f0f0" }}>{i + 1}. {p.name} <span style={{ color: "#94a3b8", fontSize: 12 }}>· {p.team}, {p.age}y</span></span>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: "#60a5fa" }}>{p.value}</span>
-                </div>
-              )
-            ))}
-            {statsView === "ballonDor" && (
-              <div style={{ textAlign: "center", padding: "20px 0" }}>
-                <div style={{ fontSize: 32, marginBottom: 8 }}>🏆</div>
-                <div style={{ fontSize: 20, fontWeight: 900, color: "#f0f0f0" }}>{STATIC_STATS.ballonDor.name}</div>
-                <div style={{ fontSize: 14, color: "#94a3b8", marginTop: 4 }}>{STATIC_STATS.ballonDor.team} · {STATIC_STATS.ballonDor.year}</div>
-              </div>
-            )}
-          </div>
-
-          <div style={{ textAlign: "center", marginTop: 16 }}>
-            <button onClick={onGetStarted} style={{ background: "none", border: "none", fontSize: 13, color: "#4ade80", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>More Stats →</button>
-          </div>
+            );
+          })}
+        </div>
+        <div style={{ textAlign: "center", marginTop: 16 }}>
+          <button onClick={onGetStarted} style={{ background: "none", border: "none", fontSize: 14, color: "#4ade80", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>All scores in the app →</button>
         </div>
       </section>
 
-      {/* What's Inside — full site map for new visitors */}
+      {/* What's inside */}
       <section style={{ background: "#f6f7f5", padding: "48px 20px 60px" }}>
         <div style={{ maxWidth: 900, margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: 32 }}>
-            <div style={{ fontSize: 28, fontWeight: 900, color: "#111", marginBottom: 6 }}>One App, Every Angle on Football</div>
+            <div style={{ fontSize: 28, fontWeight: 900, color: "#111", marginBottom: 6 }}>Everything in One App</div>
             <div style={{ fontSize: 14, color: "#4ade80", fontWeight: 700, textTransform: "uppercase", letterSpacing: 1.5 }}>Your Toolkit</div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
             {[
-            { icon: "⚡", title: "Predict", desc: "Make your call before kickoff, compare against 433's AI prediction.", href: "/" },
-            { icon: "🔴", title: "Live Scores", desc: "Real-time scores across every major league and tournament.", href: "/" },
-            { icon: "🆚", title: "You vs AI", desc: "Track your prediction record against 433 all season long.", href: "/" },
-            { icon: "📋", title: "History", desc: "Every prediction you've made, all in one place.", href: "/" },
-            { icon: "📰", title: "Blog", desc: "Data-driven previews, recaps, and community-written takes.", href: "/blog" },
-            { icon: "🏆", title: "Leaderboard", desc: "See how this round's Community Takes writers ranked.", href: "/leaderboard" },
-            { icon: "✍️", title: "Write & Get Paid", desc: "Submit your own take on a big match, get published, get paid.", href: "/submit" },
-          ].map(item => (
-            <a key={item.title} href={item.href} style={{ display: "block", textDecoration: "none", background: "#fff", border: "1px solid #eee", borderRadius: 12, padding: "18px 16px", transition: "transform 0.15s" }}>
-              <div style={{ fontSize: 24, marginBottom: 8 }}>{item.icon}</div>
-              <div style={{ fontSize: 15, fontWeight: 800, color: "#111", marginBottom: 4 }}>{item.title}</div>
-              <div style={{ fontSize: 12.5, color: "#777", lineHeight: 1.5 }}>{item.desc}</div>
-            </a>
-          ))}
+              { icon: "⚡", title: "Predict", desc: "Make your call before kickoff and compare it with the AI's prediction.", go: onGetStarted },
+              { icon: "🏆", title: "Leaderboard", desc: "Score points on every prediction and climb the board.", go: onGetStarted },
+              { icon: "🔴", title: "Live Scores", desc: "Real-time scores across every major league and tournament.", go: onGetStarted },
+              { icon: "🆚", title: "You vs AI", desc: "Track your prediction record against the AI all season.", go: onGetStarted },
+              { icon: "📋", title: "History", desc: "Every prediction you've made, all in one place.", go: onGetStarted },
+              { icon: "⚔️", title: "Team Compare", desc: "Put any two teams head to head on the numbers.", go: onTeamCompare },
+            ].map(item => (
+              <button key={item.title} onClick={item.go} style={{ display: "block", textAlign: "left", cursor: "pointer", fontFamily: "inherit", background: "#fff", border: "1px solid #eee", borderRadius: 12, padding: "18px 16px" }}>
+                <div style={{ fontSize: 24, marginBottom: 8 }}>{item.icon}</div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: "#111", marginBottom: 4 }}>{item.title}</div>
+                <div style={{ fontSize: 12.5, color: "#777", lineHeight: 1.5 }}>{item.desc}</div>
+              </button>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* BLOG CTA — no previews here, just a single link into the blog itself */}
-      <section style={{ padding: "20px 24px 80px", maxWidth: 700, margin: "0 auto", textAlign: "center" }}>
-        <a href="/blog" style={{ display: "block", background: "linear-gradient(135deg, #1a1035, #0f0a20)", border: "1px solid #2a1f4a", borderRadius: 16, padding: "32px", textDecoration: "none", transition: "border-color 0.2s" }}>
-          <div style={{ fontSize: 22, fontWeight: 900, color: "#f0f0f0", marginBottom: 8 }}>📰 Read Community Takes</div>
-          <div style={{ fontSize: 14, color: "#94a3b8" }}>Match breakdowns, previews, and fan-written takes — all on the blog.</div>
-          <div style={{ marginTop: 16, fontSize: 13, fontWeight: 700, color: "#4ade80" }}>Visit the blog →</div>
-        </a>
-      </section>
-
       {/* PREDICT STRIP */}
-      <section style={{ padding: "0 24px 100px", maxWidth: 900, margin: "0 auto" }}>
+      <section style={{ padding: "50px 24px 100px", maxWidth: 900, margin: "0 auto" }}>
         <div className="predict-strip">
           <div>
             <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 2, color: "#4ade80", textTransform: "uppercase", marginBottom: 8 }}>Your Turn</div>
-            <div style={{ fontSize: 22, fontWeight: 800 }}>Done reading? Make your own prediction.</div>
-            <div style={{ fontSize: 14, color: "#94a3b8", marginTop: 6 }}>Lock in a scoreline, see how it compares to the AI's guess — no account needed.</div>
+            <div style={{ fontSize: 22, fontWeight: 800 }}>Make your own prediction.</div>
+            <div style={{ fontSize: 14, color: "#94a3b8", marginTop: 6 }}>Lock in a scoreline and see how it compares to the AI's guess. Free to play.</div>
           </div>
           <button className="cta-btn" onClick={onGetStarted}>⚡ Predict Now</button>
         </div>
@@ -545,8 +289,6 @@ export default function LandingPage({ onGetStarted, onTeamCompare }) {
         </div>
         <div style={{ fontSize: 12, color: "#444", marginBottom: 8 }}>Data-driven football insights, brought to you by deep433.com</div>
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 16, marginTop: 4 }}>
-          <a href="/blog" style={{ fontSize: 12, color: "#7c3aed", textDecoration: "none" }}>Read the Journal →</a>
-          <a href="/leaderboard" style={{ fontSize: 12, color: "#7c3aed", textDecoration: "none" }}>Leaderboard →</a>
           <a href="/privacy" style={{ fontSize: 12, color: "#94a3b8", textDecoration: "none" }}>Privacy</a>
           <a href="/terms" style={{ fontSize: 12, color: "#94a3b8", textDecoration: "none" }}>Terms</a>
           <a href="https://x.com/Deep_433" target="_blank" rel="noreferrer" aria-label="Follow Deep433 on X" style={{ display: "inline-flex", color: "#94a3b8" }}>
