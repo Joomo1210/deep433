@@ -212,7 +212,7 @@ export default function LandingPage({ onGetStarted, onTeamCompare, supabase }) {
       <section style={{ maxWidth: 900, margin: "0 auto", padding: "40px 20px 40px" }}>
         <div style={{ textAlign: "center", marginBottom: 16 }}>
           <div style={{ fontSize: 26, fontWeight: 900, color: "#f0f0f0" }}>Live Scores</div>
-          <div style={{ fontSize: 14, color: "#94a3b8", marginTop: 4 }}>{liveCount > 0 ? `${liveCount} live now · updates every 2 minutes` : "Today's matches across the major leagues"}</div>
+          <div style={{ fontSize: 14, color: "#94a3b8", marginTop: 4 }}>{liveCount > 0 ? `${liveCount} live now` : "Today's matches across the major leagues"}</div>
         </div>
         {!liveLoaded && <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 14 }}>Loading scores…</div>}
         {liveLoaded && scores.length === 0 && (
