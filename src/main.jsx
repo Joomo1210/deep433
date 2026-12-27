@@ -10,6 +10,7 @@ import AdminReviewResults from './AdminReviewResults.jsx'
 import CommunityLeaderboard from './CommunityLeaderboard.jsx'
 import SubmitTake from './SubmitTake.jsx'
 import AdminGate from './AdminGate.jsx'
+import LegalPage from './LegalPage.jsx'
 
 function Router() {
   const path = window.location.pathname;
@@ -36,6 +37,12 @@ function Router() {
   }
   if (path === '/leaderboard' || path === '/leaderboard/') {
     return <CommunityLeaderboard />;
+  }
+  if (path === '/privacy' || path === '/privacy/') {
+    return <LegalPage kind="privacy" />;
+  }
+  if (path === '/terms' || path === '/terms/') {
+    return <LegalPage kind="terms" />;
   }
   return <App />;
 }
