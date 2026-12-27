@@ -2200,7 +2200,7 @@ if (showTeamCompare) {
 }
 if (recovering) return <PasswordPanel recovery onDone={() => { setRecovering(false); if (typeof window !== "undefined") window.history.replaceState(null, "", "/"); }} />;
 if (!session && !guestMode) {
- if (showLanding) return <LandingPage onGetStarted={() => setShowLanding(false)} onTeamCompare={() => setShowTeamCompare(true)} />;
+ if (showLanding) return <LandingPage supabase={supabase} onGetStarted={() => setShowLanding(false)} onTeamCompare={() => setShowTeamCompare(true)} />;
   return <AuthScreen onGuestMode={() => setGuestMode(true)} />;
 }
   return (
