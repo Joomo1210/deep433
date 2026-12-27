@@ -2526,12 +2526,13 @@ function yearCompute(preds, bonusRows, profiles, fxKeys) {
   const mine = (preds || []).filter(p => fxKeys.has(key(p.home_team, p.away_team)) && role[p.user_id] !== "admin" && name[p.user_id]);
   // How many members nailed each exact score: the fewer, the better the call.
   const exactHits = {};
+  const nz = v => (v || "").replace(/\s+/g, "").replace(/[\u2013\u2014:]/g, "-");
   const scoreOne = p => {
-    const [ah, aa] = (p.actual_score || "").split("-").map(n => parseInt(n));
+    const [ah, aa] = nz(p.actual_score).split("-").map(n => parseInt(n));
     if (Number.isNaN(ah) || Number.isNaN(aa)) return null;
     const outcome = ah > aa ? "Home Win" : aa > ah ? "Away Win" : "Draw";
     const ou = (ah + aa) > 2.5 ? "Over 2.5" : "Under 2.5";
-    const exact = p.user_prediction === p.actual_score;
+    const exact = nz(p.user_prediction) === nz(p.actual_score);
     const res = !exact && p.user_outcome && p.user_outcome === outcome;
     const ouHit = !!(p.user_over_under && p.user_over_under === ou);
     return { exact, res, ouHit, pts: (exact ? 5 : res ? 3 : 0) + (ouHit ? 1 : 0), goals: ah + aa };
@@ -2540,11 +2541,11 @@ function yearCompute(preds, bonusRows, profiles, fxKeys) {
   scored.forEach(({ p, s }) => { if (s.exact) { const k = key(p.home_team, p.away_team); exactHits[k] = (exactHits[k] || 0) + 1; } });
   const by = {};
   scored.forEach(({ p, s }) => {
-    const u = by[p.user_id] || (by[p.user_id] = { id: p.user_id, username: name[p.user_id], n: 0, points: 0, exact: 0, res: 0, ou: 0, rows: [] });
+    const u = by[p.user_id] || (by[p.user_id] = { id: p.user_id, username: name[p.user_id], n: 0, points: 0, bonus: 0, exact: 0, res: 0, ou: 0, rows: [] });
     u.n += 1; u.points += s.pts; u.exact += s.exact ? 1 : 0; u.res += s.res ? 1 : 0; u.ou += s.ouHit ? 1 : 0;
     u.rows.push({ p, s, t: Date.parse(p.created_at) || 0 });
   });
-  (bonusRows || []).forEach(b => { if (by[b.user_id]) by[b.user_id].points += (b.points || 0); });
+  (bonusRows || []).forEach(b => { if (by[b.user_id]) { by[b.user_id].points += (b.points || 0); by[b.user_id].bonus += (b.points || 0); } });
   const list = Object.values(by).sort((a, b) => (b.points - a.points) || (b.exact - a.exact) || a.username.localeCompare(b.username));
   list.forEach((u, i) => {
     u.rank = list.findIndex(x => x.points === u.points) + 1;
@@ -2555,7 +2556,7 @@ function yearCompute(preds, bonusRows, profiles, fxKeys) {
     u.streak = best;
     const ex = u.rows.filter(r => r.s.exact).map(r => ({ ...r, hitters: exactHits[key(r.p.home_team, r.p.away_team)] || 1 }))
       .sort((a, b) => (a.hitters - b.hitters) || (b.s.goals - a.s.goals));
-    u.bestCall = ex[0] ? { home: ex[0].p.home_team, away: ex[0].p.away_team, score: ex[0].p.actual_score, hitters: ex[0].hitters } : null;
+    u.bestCall = ex[0] ? { home: ex[0].p.home_team, away: ex[0].p.away_team, score: nz(ex[0].p.actual_score), hitters: ex[0].hitters } : null;
     delete u.rows;
   });
   return list;
@@ -2570,8 +2571,9 @@ function YearGraphic({ supabase }) {
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [year, setYear] = useState("2026");
+  const [diag, setDiag] = useState(null);
   const load = async () => {
-    setLoading(true); setError("");
+    setLoading(true); setError(""); setDiag(null);
     try {
       const start = new Date(`${year}-01-01T00:00:00Z`).toISOString();
       const end = new Date(`${parseInt(year) + 1}-01-01T00:00:00Z`).toISOString();
@@ -2603,7 +2605,12 @@ function YearGraphic({ supabase }) {
         bonus = bonus.concat(b || []);
         if (!b || b.length < 1000) break;
       }
+      const kk = p => `${(p.home_team || "").trim().toLowerCase()}|${(p.away_team || "").trim().toLowerCase()}`;
+      const matched = all.filter(p => fxKeys.has(kk(p)));
+      const roleOf = {}; profiles.forEach(p => { roleOf[p.id] = p; });
+      const unmatched = [...new Set(all.filter(p => !fxKeys.has(kk(p))).map(p => `${p.home_team} v ${p.away_team}`))].slice(0, 6);
       const out = yearCompute(all, bonus, profiles, fxKeys);
+      setDiag({ fixtures: fxKeys.size, scored: all.length, matched: matched.length, members: ids.length, admins: profiles.filter(p => p.role === "admin").length, noName: ids.filter(i => !(roleOf[i] && roleOf[i].username)).length, bonus: bonus.length, ranked: out.length, unmatched, exactTotal: out.reduce((a, x) => a + x.exact, 0), sample: all.slice(0, 3).map(p => `${p.user_prediction} vs ${p.actual_score}`) });
       if (!out.length) throw new Error(`No scored predictions found for ${year} yet.`);
       setList(out); setSel1(out[0].id);
     } catch (e) { setError("Could not load the numbers: " + ((e && e.message) || "unknown error")); }
@@ -2625,6 +2632,14 @@ function YearGraphic({ supabase }) {
         <button onClick={load} disabled={loading} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, background: "#facc15", color: "#1a1400" }}>{loading ? "Loading..." : list ? "Reload numbers" : "Load numbers"}</button>
       </div>
       {error && <div style={{ color: "#f87171", fontSize: 14 }}>{error}</div>}
+      {diag && (
+        <div style={{ background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, padding: "8px 10px", fontSize: 12, color: "#cbd5e1", lineHeight: 1.6 }}>
+          <b style={{ color: "#facc15" }}>Check</b> · Curated fixtures found: {diag.fixtures} · Predictions with a final score: {diag.scored} · Of those, on curated matches: {diag.matched} · Members with scored picks: {diag.members} (admins in that: {diag.admins}, no username: {diag.noName}) · Bonus rows: {diag.bonus} · Members ranked: {diag.ranked} · Exact scores found: {diag.exactTotal}
+          <div>Sample (pick vs final): {diag.sample.join(" | ")}</div>
+          {diag.scored > 0 && diag.matched < diag.scored && <div style={{ color: "#fbbf24" }}>Not matched to a curated fixture (team names differ?): {diag.unmatched.join(" · ")}</div>}
+          {diag.scored === 0 && <div style={{ color: "#fbbf24" }}>Nothing has a final score yet for {year}. Predictions may be saved but unscored, or none were saved.</div>}
+        </div>
+      )}
       {list && (
         <>
           <input value={find} onChange={e => setFind(e.target.value)} placeholder="Find a member" style={{ ...sel, fontSize: 15 }} />
@@ -2648,15 +2663,14 @@ function YearGraphic({ supabase }) {
                 <div style={{ fontFamily: CXI_FONT, fontSize: 20, fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: "#94a3b8", marginTop: 2 }}>{year} prediction record</div>
               </div>
               <div style={{ display: "flex", gap: 10 }}>
-                <div style={{ flex: 1, background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "10px 6px", textAlign: "center" }}>
+                <div style={{ flex: 1, background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "10px 6px", textAlign: "center", display: "flex", flexDirection: "column", justifyContent: "center" }}>
                   <div style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 800, letterSpacing: 2, color: "#64748b", textTransform: "uppercase" }}>Rank</div>
                   <div style={{ fontFamily: CXI_FONT, fontSize: 68, fontWeight: 900, color: "#fbbf24", lineHeight: 1 }}>#{u.rank}</div>
-                  <div style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 700, letterSpacing: 1, color: "#94a3b8" }}>of {list.length} members</div>
                 </div>
                 <div style={{ flex: 1, background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "10px 6px", textAlign: "center" }}>
                   <div style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 800, letterSpacing: 2, color: "#64748b", textTransform: "uppercase" }}>Points</div>
                   <div style={{ fontFamily: CXI_FONT, fontSize: 68, fontWeight: 900, color: "#ffffff", lineHeight: 1 }}>{u.points}</div>
-                  <div style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 700, letterSpacing: 1, color: topPct <= 50 ? "#4ade80" : "#94a3b8" }}>{topPct <= 50 ? `Top ${topPct}%` : "Climbing"}</div>
+                  <div style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 700, letterSpacing: 1, color: "#4ade80" }}>{u.bonus > 0 ? `${u.points - u.bonus} picks + ${u.bonus} bonus` : u.rank === 1 ? "Leader" : topPct <= 50 ? `Top ${topPct}%` : "Climbing"}</div>
                 </div>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
