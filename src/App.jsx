@@ -718,6 +718,39 @@ function getTimeLabel(statusRaw, elapsed) {
     default:    return statusRaw || "";
   }
 }
+function PasswordPanel({ recovery, onDone }) {
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [ok, setOk] = useState(false);
+  const save = async () => {
+    if (pw.length < 6) { setErr("Use at least 6 characters."); return; }
+    if (pw !== pw2) { setErr("The two passwords do not match."); return; }
+    setBusy(true); setErr("");
+    const { error } = await supabase.auth.updateUser({ password: pw });
+    setBusy(false);
+    if (error) { setErr(error.message); return; }
+    setOk(true);
+  };
+  const inp = { width: "100%", background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 10, color: "#f0f0f0", fontSize: 17, padding: "12px 16px", outline: "none", marginBottom: 12, fontFamily: "inherit" };
+  return (
+    <div style={{ position: recovery ? "static" : "fixed", inset: 0, zIndex: 9999, minHeight: "100vh", background: recovery ? "#0a0a0f" : "rgba(0,0,0,0.78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, fontFamily: "'Inter','Helvetica Neue',sans-serif" }}>
+      <div style={{ width: "100%", maxWidth: 400, background: "#13131f", border: "1px solid #1e1e30", borderRadius: 16, padding: 24 }}>
+        <div style={{ fontSize: 22, fontWeight: 900, color: "#fff", marginBottom: 6 }}>{recovery ? "Set a new password" : "Change password"}</div>
+        <div style={{ fontSize: 14, color: "#94a3b8", marginBottom: 16, lineHeight: 1.5 }}>{ok ? "Your password has been saved." : "Choose a password you will remember."}</div>
+        {!ok && (<>
+          <input type="password" placeholder="New password" value={pw} onChange={e => setPw(e.target.value)} style={inp} />
+          <input type="password" placeholder="Repeat new password" value={pw2} onChange={e => setPw2(e.target.value)} onKeyDown={e => e.key === "Enter" && save()} style={inp} />
+          {err && <div style={{ color: "#f87171", fontSize: 15, marginBottom: 12 }}>{err}</div>}
+          <button onClick={save} disabled={busy} style={{ width: "100%", background: "linear-gradient(135deg, #4ade80, #22c55e)", border: "none", borderRadius: 10, color: "#0a0f0a", fontSize: 18, fontWeight: 800, padding: 13, cursor: "pointer", fontFamily: "inherit" }}>{busy ? "..." : "Save password"}</button>
+        </>)}
+        {ok && <button onClick={onDone} style={{ width: "100%", background: "linear-gradient(135deg, #4ade80, #22c55e)", border: "none", borderRadius: 10, color: "#0a0f0a", fontSize: 18, fontWeight: 800, padding: 13, cursor: "pointer", fontFamily: "inherit" }}>Continue</button>}
+        {!ok && !recovery && <button onClick={onDone} style={{ width: "100%", background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontFamily: "inherit", fontSize: 15, marginTop: 12 }}>Cancel</button>}
+      </div>
+    </div>
+  );
+}
 function AuthScreen({ onGuestMode }) {
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
@@ -740,6 +773,14 @@ function AuthScreen({ onGuestMode }) {
       }
     } catch (e) { setError(e.message); }
     setLoading(false);
+  };
+  const handleForgot = async () => {
+    if (!email) { setError("Type your email above first, then tap Forgot password."); return; }
+    setLoading(true); setError(""); setMessage("");
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: "https://deep433.com" });
+    setLoading(false);
+    if (error) { setError(error.message); return; }
+    setMessage("Check your email for a link to set a new password. Look in spam too.");
   };
   const handleGoogle = async () => {
     setLoading(true);
@@ -780,6 +821,7 @@ function AuthScreen({ onGuestMode }) {
           <button onClick={handleEmail} disabled={loading} style={{ width: "100%", background: "linear-gradient(135deg, #4ade80, #22c55e)", border: "none", borderRadius: 10, color: "#0a0f0a", fontSize: 18, fontWeight: 800, padding: "13px", cursor: "pointer", fontFamily: "inherit", marginBottom: 14 }}>
             {loading ? "..." : mode === "login" ? "Sign In" : "Create Account"}
           </button>
+          {mode === "login" && <div style={{ textAlign: "center", marginBottom: 12 }}><button onClick={handleForgot} disabled={loading} style={{ background: "none", border: "none", color: "#4ade80", cursor: "pointer", fontFamily: "inherit", fontSize: 15, textDecoration: "underline" }}>Forgot password?</button></div>}
           <div style={{ textAlign: "center", fontSize: 16, color: "#e2e8f0" }}>
             {mode === "login" ? null : (<>Already have an account? <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={{ background: "none", border: "none", color: "#4ade80", cursor: "pointer", fontFamily: "inherit", fontSize: 16, fontWeight: 700 }}>Sign in</button></>)}
           </div>
@@ -819,6 +861,8 @@ export default function FootballPredictor() {
   const [fixtureSearch, setFixtureSearch] = useState("");
   const [showMoreComps, setShowMoreComps] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [showPwPanel, setShowPwPanel] = useState(false);
   useEffect(() => {
     if (!userMenuOpen) return;
     const close = (e) => { if (!e.target.closest || !e.target.closest("[data-user-menu]")) setUserMenuOpen(false); };
@@ -1006,6 +1050,7 @@ export default function FootballPredictor() {
       if (session) { loadHistory(session.user.id); loadUserRole(session.user.id); }
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (_event === "PASSWORD_RECOVERY") setRecovering(true);
       setSession(session);
       if (session) { loadHistory(session.user.id); loadUserRole(session.user.id); }
     });
@@ -2153,12 +2198,14 @@ if (showTeamCompare) {
     />
   );
 }
+if (recovering) return <PasswordPanel recovery onDone={() => { setRecovering(false); if (typeof window !== "undefined") window.history.replaceState(null, "", "/"); }} />;
 if (!session && !guestMode) {
  if (showLanding) return <LandingPage onGetStarted={() => setShowLanding(false)} onTeamCompare={() => setShowTeamCompare(true)} />;
   return <AuthScreen onGuestMode={() => setGuestMode(true)} />;
 }
   return (
     <div style={{ minHeight: "100vh", background: "#0a0a0f", color: "#f0f0f0", fontFamily: "'Inter','Helvetica Neue',sans-serif" }}>
+      {showPwPanel && <PasswordPanel onDone={() => setShowPwPanel(false)} />}
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -2285,6 +2332,7 @@ if (!session && !guestMode) {
                 <div className="user-menu" role="menu">
                   <button role="menuitem" onClick={() => { setTab("badges"); setUserMenuOpen(false); }}>Profile</button>
                   <button role="menuitem" onClick={() => { setTab("history"); setUserMenuOpen(false); }}>History</button>
+                  <button role="menuitem" onClick={() => { setShowPwPanel(true); setUserMenuOpen(false); }}>Change password</button>
                   <button role="menuitem" className="out" onClick={() => { setUserMenuOpen(false); signOut(); }}>Sign out</button>
                 </div>
               )}
