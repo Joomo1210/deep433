@@ -2516,6 +2516,180 @@ function EuropeTableGraphic() {
   );
 }
 
+// ─── YOUR DEEP433 YEAR (one member's prediction year) ───────────────────────
+// Same scoring as the leaderboard: exact score 5, right result 3, right over/under +1, plus any Premium and Bonus points.
+// Only curated-match predictions with a final score count. Admin accounts are left out of the ranking.
+function yearCompute(preds, bonusRows, profiles, fxKeys) {
+  const key = (h, a) => `${(h || "").trim().toLowerCase()}|${(a || "").trim().toLowerCase()}`;
+  const role = {}, name = {};
+  (profiles || []).forEach(p => { role[p.id] = p.role; name[p.id] = p.username; });
+  const mine = (preds || []).filter(p => fxKeys.has(key(p.home_team, p.away_team)) && role[p.user_id] !== "admin" && name[p.user_id]);
+  // How many members nailed each exact score: the fewer, the better the call.
+  const exactHits = {};
+  const scoreOne = p => {
+    const [ah, aa] = (p.actual_score || "").split("-").map(n => parseInt(n));
+    if (Number.isNaN(ah) || Number.isNaN(aa)) return null;
+    const outcome = ah > aa ? "Home Win" : aa > ah ? "Away Win" : "Draw";
+    const ou = (ah + aa) > 2.5 ? "Over 2.5" : "Under 2.5";
+    const exact = p.user_prediction === p.actual_score;
+    const res = !exact && p.user_outcome && p.user_outcome === outcome;
+    const ouHit = !!(p.user_over_under && p.user_over_under === ou);
+    return { exact, res, ouHit, pts: (exact ? 5 : res ? 3 : 0) + (ouHit ? 1 : 0), goals: ah + aa };
+  };
+  const scored = mine.map(p => ({ p, s: scoreOne(p) })).filter(x => x.s);
+  scored.forEach(({ p, s }) => { if (s.exact) { const k = key(p.home_team, p.away_team); exactHits[k] = (exactHits[k] || 0) + 1; } });
+  const by = {};
+  scored.forEach(({ p, s }) => {
+    const u = by[p.user_id] || (by[p.user_id] = { id: p.user_id, username: name[p.user_id], n: 0, points: 0, exact: 0, res: 0, ou: 0, rows: [] });
+    u.n += 1; u.points += s.pts; u.exact += s.exact ? 1 : 0; u.res += s.res ? 1 : 0; u.ou += s.ouHit ? 1 : 0;
+    u.rows.push({ p, s, t: Date.parse(p.created_at) || 0 });
+  });
+  (bonusRows || []).forEach(b => { if (by[b.user_id]) by[b.user_id].points += (b.points || 0); });
+  const list = Object.values(by).sort((a, b) => (b.points - a.points) || (b.exact - a.exact) || a.username.localeCompare(b.username));
+  list.forEach((u, i) => {
+    u.rank = list.findIndex(x => x.points === u.points) + 1;
+    u.right = u.exact + u.res;
+    u.hit = u.n ? Math.round((u.right / u.n) * 100) : 0;
+    let run = 0, best = 0;
+    u.rows.sort((a, b) => a.t - b.t).forEach(r => { if (r.s.exact || r.s.res) { run += 1; if (run > best) best = run; } else run = 0; });
+    u.streak = best;
+    const ex = u.rows.filter(r => r.s.exact).map(r => ({ ...r, hitters: exactHits[key(r.p.home_team, r.p.away_team)] || 1 }))
+      .sort((a, b) => (a.hitters - b.hitters) || (b.s.goals - a.s.goals));
+    u.bestCall = ex[0] ? { home: ex[0].p.home_team, away: ex[0].p.away_team, score: ex[0].p.actual_score, hitters: ex[0].hitters } : null;
+    delete u.rows;
+  });
+  return list;
+}
+
+function YearGraphic({ supabase }) {
+  const cardRef = useRef(null);
+  const [list, setList] = useState(null);
+  const [sel1, setSel1] = useState("");
+  const [find, setFind] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [year, setYear] = useState("2026");
+  const load = async () => {
+    setLoading(true); setError("");
+    try {
+      const start = new Date(`${year}-01-01T00:00:00Z`).toISOString();
+      const end = new Date(`${parseInt(year) + 1}-01-01T00:00:00Z`).toISOString();
+      const fxKeys = new Set();
+      for (const t of ["leaderboard_fixtures", "euro_fixtures", "monday_fixtures", "daily_fixtures"]) {
+        const { data } = await supabase.from(t).select("home_team, away_team");
+        (data || []).forEach(f => fxKeys.add(`${(f.home_team || "").trim().toLowerCase()}|${(f.away_team || "").trim().toLowerCase()}`));
+      }
+      let all = [];
+      for (let from = 0; from < 100000; from += 1000) {
+        const { data: page, error: pe } = await supabase.from("predictions")
+          .select("user_id, home_team, away_team, user_prediction, user_outcome, user_over_under, actual_score, created_at")
+          .gte("created_at", start).lt("created_at", end).not("actual_score", "is", null)
+          .order("id", { ascending: true }).range(from, from + 999);
+        if (pe) throw pe;
+        all = all.concat(page || []);
+        if (!page || page.length < 1000) break;
+      }
+      const ids = [...new Set(all.map(p => p.user_id))];
+      let profiles = [];
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data: pr } = await supabase.from("profiles").select("id, username, role").in("id", ids.slice(i, i + 200));
+        profiles = profiles.concat(pr || []);
+      }
+      let bonus = [];
+      for (let from = 0; from < 20000; from += 1000) {
+        const { data: b, error: be } = await supabase.from("bonus_points").select("user_id, points").gte("created_at", start).lt("created_at", end).range(from, from + 999);
+        if (be) break;
+        bonus = bonus.concat(b || []);
+        if (!b || b.length < 1000) break;
+      }
+      const out = yearCompute(all, bonus, profiles, fxKeys);
+      if (!out.length) throw new Error(`No scored predictions found for ${year} yet.`);
+      setList(out); setSel1(out[0].id);
+    } catch (e) { setError("Could not load the numbers: " + ((e && e.message) || "unknown error")); }
+    setLoading(false);
+  };
+  const u = list ? list.find(x => x.id === sel1) : null;
+  const shown = list ? list.filter(x => !find.trim() || x.username.toLowerCase().includes(find.trim().toLowerCase())).slice(0, 60) : [];
+  const download = async () => { setDownloading(true); try { await downloadCardImage(cardRef.current, `deep433-year-${(u.username || "member").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.png`); } catch { alert("Download failed"); } setDownloading(false); };
+  const sel = { background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontFamily: "inherit", fontSize: 14, padding: "8px 10px" };
+  const next = d => { if (!list) return; const i = list.findIndex(x => x.id === sel1); const j = Math.min(list.length - 1, Math.max(0, i + d)); setSel1(list[j].id); };
+  const topPct = u && list ? Math.max(1, Math.ceil((u.rank / list.length) * 100)) : 0;
+  const nm = u ? u.username : "";
+  const nmSize = nm.length <= 8 ? 78 : nm.length <= 11 ? 64 : nm.length <= 15 ? 50 : 38;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ fontSize: 12, color: "#94a3b8" }}>One member's year on the leaderboard: points, rank, exact scores, best call and longest run of right results. Same scoring as the leaderboard, curated matches only, admin accounts left out. Pick a member, then download.</div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <select value={year} onChange={e => { setYear(e.target.value); setList(null); }} style={{ ...sel, width: 90 }}>{["2026", "2027"].map(y => <option key={y}>{y}</option>)}</select>
+        <button onClick={load} disabled={loading} style={{ ...sel, flex: 1, cursor: "pointer", fontWeight: 800, background: "#facc15", color: "#1a1400" }}>{loading ? "Loading..." : list ? "Reload numbers" : "Load numbers"}</button>
+      </div>
+      {error && <div style={{ color: "#f87171", fontSize: 14 }}>{error}</div>}
+      {list && (
+        <>
+          <input value={find} onChange={e => setFind(e.target.value)} placeholder="Find a member" style={{ ...sel, fontSize: 15 }} />
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={() => next(-1)} style={{ ...sel, cursor: "pointer", fontWeight: 800 }}>◀</button>
+            <select value={sel1} onChange={e => setSel1(e.target.value)} style={{ ...sel, flex: 1, fontSize: 15 }}>
+              {shown.map(x => <option key={x.id} value={x.id}>#{x.rank} {x.username} · {x.points} pts</option>)}
+              {u && !shown.some(x => x.id === u.id) && <option value={u.id}>#{u.rank} {u.username} · {u.points} pts</option>}
+            </select>
+            <button onClick={() => next(1)} style={{ ...sel, cursor: "pointer", fontWeight: 800 }}>▶</button>
+          </div>
+        </>
+      )}
+      {u && (
+        <>
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={460}>
+            <div style={{ position: "relative", width: "100%", minHeight: 613, boxSizing: "border-box", padding: "54px 16px 14px", display: "flex", flexDirection: "column", gap: 10, background: "transparent" }}>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 26, fontWeight: 800, letterSpacing: 4, textTransform: "uppercase", color: "#fbbf24" }}>Your Deep433 year</div>
+                <div style={{ fontFamily: CXI_FONT, fontSize: nmSize, fontWeight: 900, letterSpacing: 1, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.02, marginTop: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm}</div>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 20, fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: "#94a3b8", marginTop: 2 }}>{year} prediction record</div>
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <div style={{ flex: 1, background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "10px 6px", textAlign: "center" }}>
+                  <div style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 800, letterSpacing: 2, color: "#64748b", textTransform: "uppercase" }}>Rank</div>
+                  <div style={{ fontFamily: CXI_FONT, fontSize: 68, fontWeight: 900, color: "#fbbf24", lineHeight: 1 }}>#{u.rank}</div>
+                  <div style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 700, letterSpacing: 1, color: "#94a3b8" }}>of {list.length} members</div>
+                </div>
+                <div style={{ flex: 1, background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "10px 6px", textAlign: "center" }}>
+                  <div style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 800, letterSpacing: 2, color: "#64748b", textTransform: "uppercase" }}>Points</div>
+                  <div style={{ fontFamily: CXI_FONT, fontSize: 68, fontWeight: 900, color: "#ffffff", lineHeight: 1 }}>{u.points}</div>
+                  <div style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 700, letterSpacing: 1, color: topPct <= 50 ? "#4ade80" : "#94a3b8" }}>{topPct <= 50 ? `Top ${topPct}%` : "Climbing"}</div>
+                </div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                {[["Predictions", u.n, "#ffffff"], ["Exact scores", u.exact, "#fbbf24"], ["Right results", u.right, "#ffffff"], ["Hit rate", u.hit + "%", "#4ade80"]].map(([l, v, c]) => (
+                  <div key={l} style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 12, padding: "8px 10px", textAlign: "center" }}>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, color: c, lineHeight: 1 }}>{v}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 800, letterSpacing: 2, color: "#94a3b8", textTransform: "uppercase" }}>{l}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ background: "rgba(251,191,36,0.10)", border: "1px solid rgba(251,191,36,0.45)", borderRadius: 12, padding: "8px 12px" }}>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 16, fontWeight: 800, letterSpacing: 2, color: "#fbbf24", textTransform: "uppercase" }}>Best call</div>
+                {u.bestCall ? (
+                  <>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 26, fontWeight: 900, color: "#ffffff", lineHeight: 1.1, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{u.bestCall.home} {u.bestCall.score} {u.bestCall.away}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 700, color: "#cbd5e1" }}>{u.bestCall.hitters === 1 ? "Only member to nail the exact score" : `One of ${u.bestCall.hitters} members to nail the exact score`}</div>
+                  </>
+                ) : <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, color: "#cbd5e1", marginTop: 2 }}>First exact score is coming</div>}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "#141a2b", border: "1px solid #2a3552", borderRadius: 12, padding: "8px 14px" }}>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 20, fontWeight: 800, letterSpacing: 2, color: "#94a3b8", textTransform: "uppercase" }}>Longest run of right results</div>
+                <div style={{ fontFamily: CXI_FONT, fontSize: 44, fontWeight: 900, color: "#4ade80", lineHeight: 1 }}>{u.streak}</div>
+              </div>
+              <div style={{ marginTop: "auto", textAlign: "center", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#94a3b8", paddingTop: 2 }}>Deep433 · only on Deep433</div>
+            </div>
+          </GraphicCard>
+          <button onClick={download} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>{downloading ? "Generating..." : "⬇ Download PNG"}</button>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─── FORM CARD ───────────────────────────────────────────────────────────────
 // Last five results, goals scored and conceded, plus optional match stats, for two teams side by side or for one team.
 const FORM_COL = { W: "#22c55e", D: "#94a3b8", L: "#ef4444" };
@@ -15747,7 +15921,7 @@ const LAB_META = {
   quickvs: ["The Battle", "swords", "players"],
   team: ["Team Stats", "shield", "teams"], teamcompare: ["Team Compare", "swords", "teams"], currentseasoncompare: ["Season Compare", "swords", "teams"],
   leaguetotals: ["League Totals", "chart", "teams"], bestofeurope: ["Best of Europe", "trophy", "teams"], teambattle: ["Team Battle", "swords", "teams"],
-  backfourbattle: ["Back Four", "shield", "teams"], triobattle: ["Trio Battle", "swords", "teams"], statboard: ["Stat of the day", "chart", "teams"], seasoncompare: ["Season compare", "chart", "teams"], europetable: ["Europe best 20", "chart", "teams"], playerboard: ["Player stat of the day", "user", "players"],
+  backfourbattle: ["Back Four", "shield", "teams"], triobattle: ["Trio Battle", "swords", "teams"], statboard: ["Stat of the day", "chart", "teams"], seasoncompare: ["Season compare", "chart", "teams"], europetable: ["Europe best 20", "chart", "teams"], memberyear: ["Your Year", "trophy", "predictions"], playerboard: ["Player stat of the day", "user", "players"],
   weeklypicks: ["Weekly Picks", "target", "predictions"], weeklyresults: ["Picks Results", "chart", "predictions"], lockedin: ["Locked In", "list", "predictions"],
   matchresults: ["Match Results", "chart", "predictions"], resultsroundup: ["Roundup", "sparkles", "predictions"], curatedmatches: ["Curated", "list", "predictions"],
   premiumcard: ["Premium card", "star", "predictions"], picksreport: ["Picks report", "list", "predictions"],
@@ -15856,6 +16030,7 @@ export default function DataGraphics({ history = [], supabase }) {
     { id: "statboard", label: "📊 Stat of the day" },
     { id: "seasoncompare", label: "🆚 Season compare (one stat, one team)" },
     { id: "europetable", label: "🌍 Europe best 20 (points per game)" },
+    { id: "memberyear", label: "🎁 Your Deep433 Year (member card)" },
     { id: "playerboard", label: "🧑 Player stat of the day" },
     { id: "player",   label: "⭐ Player Ratings" },
     { id: "startingxi", label: "📋 Starting XI (confirmed or pick)" },
@@ -15939,6 +16114,7 @@ export default function DataGraphics({ history = [], supabase }) {
       {activeSection === "statboard" && <StatBoardGraphic />}
       {activeSection === "seasoncompare" && <SeasonCompareGraphic />}
       {activeSection === "europetable" && <EuropeTableGraphic />}
+      {activeSection === "memberyear" && <YearGraphic supabase={supabase} />}
       {activeSection === "playerboard" && <PlayerBoardGraphic />}
       {activeSection === "player"   && <PlayerRatingsGraphic />}
       {activeSection === "startingxi" && <StartingXIGraphic />}
