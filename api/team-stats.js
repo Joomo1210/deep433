@@ -554,6 +554,16 @@ export default async function handler(req, res) {
         statsArr = statsArr.filter(s => String(s.league?.id) === String(onlyLeagueId));
       }
 
+      // Club seasons only: the same API season also lists the national team (qualifiers, friendlies, tournaments),
+      // which was being added into club totals and could even show the country as the "club". Skipped for the
+      // national-team comparisons (a teamId or onlyLeagueId is given) or when includeNational=true is passed.
+      if (!onlyLeagueId && !teamId && req.query.includeNational !== "true") {
+        const nat = String(entry.player?.nationality || "").toLowerCase();
+        const isNational = (st) => { const t = String(st.team?.name || "").toLowerCase(); return !!nat && (t === nat || t.startsWith(nat + " ")); };
+        const clubOnly = statsArr.filter(st => !isNational(st));
+        if (clubOnly.length) statsArr = clubOnly;
+      }
+
       // Debug mode — see exactly what's being summed, per competition
       if (req.query.debug === "true") {
         return res.status(200).json({
@@ -596,14 +606,19 @@ export default async function handler(req, res) {
         return acc + (parseFloat(val) || 0);
       }, 0);
       const ratingsAvg = () => {
-        const ratings = statsArr.map(s => parseFloat(s.games?.rating)).filter(r => !isNaN(r));
-        return ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length) : null;
+        // Weighted by minutes played, so a short cup run does not pull the average as much as the league does.
+        const rated = statsArr.map(s => ({ r: parseFloat(s.games?.rating), m: parseFloat(s.games?.minutes) || 0 })).filter(x => !isNaN(x.r));
+        if (!rated.length) return null;
+        const mins = rated.reduce((a, x) => a + x.m, 0);
+        return mins > 0 ? rated.reduce((a, x) => a + x.r * x.m, 0) / mins : rated.reduce((a, x) => a + x.r, 0) / rated.length;
       };
       const passAccuracyAvg = () => {
         const accs = statsArr.map(s => parseFloat(s.passes?.accuracy)).filter(a => !isNaN(a));
         return accs.length ? Math.round(accs.reduce((a, b) => a + b, 0) / accs.length) : null;
       };
 
+      // The club he played most for that season (after a mid-season move this is the club with more appearances).
+      const mainStat = [...statsArr].sort((a, b) => (b.games?.appearences || 0) - (a.games?.appearences || 0))[0] || statsArr[0];
       return res.status(200).json({
         available: true,
         seasonUsed,
@@ -611,9 +626,9 @@ export default async function handler(req, res) {
         name: entry.player?.name,
         photo: entry.player?.photo,
         nationality: entry.player?.nationality,
-        team: statsArr[0]?.team?.name,
-        teamLogo: statsArr[0]?.team?.logo,
-        position: statsArr[0]?.games?.position,
+        team: mainStat?.team?.name,
+        teamLogo: mainStat?.team?.logo,
+        position: mainStat?.games?.position,
         goals: sum("goals.total"),
         assists: sum("goals.assists"),
         rating: ratingsAvg(),
