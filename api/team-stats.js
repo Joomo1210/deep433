@@ -651,6 +651,13 @@ export default async function handler(req, res) {
         // numbers once deployed, same caution as the new league IDs.
         saves: sum("goals.saves"),
         goalsConceded: sum("goals.conceded"),
+        // Extra detail for defenders, midfielders and keepers (Player Trajectory card)
+        blocks: sum("tackles.blocks"),
+        passesTotal: sum("passes.total"),
+        duelsTotal: sum("duels.total"),
+        penaltySaved: sum("penalty.saved"),
+        foulsCommitted: sum("fouls.committed"),
+        foulsDrawn: sum("fouls.drawn"),
         competitions: statsArr.length,
       });
     } catch (err) {
