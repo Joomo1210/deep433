@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import DeepInsightsPanel from "./DeepInsightsPanel";
 import MatchStatsCard, { buildStory } from "./MatchStatsCard";
 import MatchdayCard from "./MatchdayCard";
@@ -437,10 +437,92 @@ function StatRow({ label, home, away, icon }) {
   );
 }
 
+// ─── ONE LOOK FOR EVERY CARD ────────────────────────────────────────────────
+// Every Stats Lab card copies the Europe's Worst 20 card: big white Barlow title, gold subtitle, Barlow font, green bars and the\n// DEEP433 footer. Titles shrink only as much as needed to fit on one line. The cards are built with
+// hand-written styles, so this pass runs on the rendered card and sets the shared look in one place. Change the three
+// constants below to restyle every card at once. Comparison bars (two sides in one track) are left alone.
+const CARD_FONT = "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif";
+const CARD_TITLE = { color: "#ffffff", fontFamily: CARD_FONT, fontWeight: "900", letterSpacing: "3px", textTransform: "uppercase", lineHeight: "1.05", display: "block", textAlign: "center", whiteSpace: "nowrap" };
+const CARD_SUBTITLE = { color: "#fbbf24", fontFamily: CARD_FONT, fontWeight: "800", letterSpacing: "3px", textTransform: "uppercase", display: "block", textAlign: "center", whiteSpace: "nowrap", marginTop: "2px" };
+const CARD_TITLE_PX = 48, CARD_SUBTITLE_PX = 22;
+const CARD_BAR = "#4ade80";
+
+function applyCardLook(root) {
+  if (!root) return;
+  // The browser rewrites values (e.g. #fbbf24 becomes rgb(...)), so compare against the browser's own version of each value.
+  const probe = document.createElement("div");
+  const norm = (k, v) => { probe.style[k] = v; return probe.style[k]; };
+  const setStyle = (el, st) => { for (const k in st) { if (el.style[k] !== norm(k, st[k])) el.style[k] = st[k]; } };
+  const hasOwnText = el => Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim().length > 1);
+  const textEls = Array.from(root.querySelectorAll("*")).filter(el => {
+    if (["IMG", "SCRIPT", "STYLE", "SVG", "svg", "path"].includes(el.tagName) || !hasOwnText(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
+  // Title: the first heading-like text. Skip team-name rows (a logo next to the text) and very large scoreboard text.
+  const isHeading = el => {
+    const fs = parseFloat(getComputedStyle(el).fontSize) || 0;
+    if (fs > 80) return false;
+    const row = el.parentElement;
+    if (row && Array.from(row.children).some(c => c.tagName === "IMG")) return false;
+    return true;
+  };
+  const fit = (el, maxPx, minPx) => {
+    const key = `${el.textContent}|${root.clientWidth}`;
+    if (el.dataset.fit === key) return;
+    const textW = () => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width; };
+    let px = maxPx; el.style.fontSize = px + "px";
+    while (px > minPx && textW() > root.clientWidth - 36) { px -= 2; el.style.fontSize = px + "px"; }
+    el.dataset.fit = key;
+  };
+  const title = textEls.find(isHeading);
+  if (title) {
+    setStyle(title, CARD_TITLE); fit(title, CARD_TITLE_PX, 26);
+    const tr = title.getBoundingClientRect();
+    const tText = title.textContent.trim().toLowerCase();
+    const sub = textEls.find(el => {
+      if (el === title || title.contains(el) || el.contains(title)) return false;
+      const r = el.getBoundingClientRect();
+      return r.top >= tr.bottom - 4 && r.top - tr.bottom < 36 && el.textContent.trim().length < 90 && isHeading(el);
+    });
+    if (sub) {
+      if (sub.textContent.trim().toLowerCase() === tText) sub.style.display = "none"; // never the same title twice
+      else { setStyle(sub, CARD_SUBTITLE); fit(sub, CARD_SUBTITLE_PX, 13); }
+    }
+  }
+  // Footer: show the shared footer only when the card has no "only on Deep433" line of its own.
+  const foot = root.querySelector("[data-d433-footer]");
+  if (foot) {
+    const own = Array.from(root.querySelectorAll("*")).some(el => el !== foot && hasOwnText(el) && /only on deep433/i.test(el.textContent));
+    const want = own ? "none" : "block";
+    if (foot.style.display !== want) foot.style.display = want;
+  }
+  // Bars: a thin track that holds one filled bar.
+  root.querySelectorAll("div").forEach(track => {
+    const h = track.getBoundingClientRect().height;
+    if (h < 3 || h > 14 || track.children.length !== 1 || getComputedStyle(track).overflow !== "hidden") return;
+    const fill = track.children[0];
+    if (fill.style.width && fill.style.width.endsWith("%") && fill.style.height === "100%") {
+      setStyle(fill, { backgroundColor: CARD_BAR, backgroundImage: "none" });
+    }
+  });
+}
+
 // Shared shell for every card. Dark cards get the Man of the Match look: warm dark background, soft gold glow behind the
 // header, brand accent bar and a gold ring around the logo. Everything is solid colour, gradient and box-shadow only,
 // because html2canvas (used for downloads) drops blur filters, gradient text and inset shadows.
 function GraphicCard({ children, cardRef, label, light = false, accent = "251,191,36", maxW = 460 }) {
+  const lookRef = useRef(null);
+  useLayoutEffect(() => {
+    const root = lookRef.current;
+    if (!root || light) return undefined;
+    let busy = false;
+    const run = () => { if (busy) return; busy = true; try { applyCardLook(root); } finally { busy = false; } };
+    run();
+    const mo = new MutationObserver(() => { run(); });
+    mo.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] });
+    return () => mo.disconnect();
+  });
   return (
     <div>
       <div
@@ -452,7 +534,7 @@ function GraphicCard({ children, cardRef, label, light = false, accent = "251,19
           borderRadius: 16,
           overflow: "hidden",
           position: "relative",
-          fontFamily: "'Inter',sans-serif",
+          fontFamily: light ? "'Inter',sans-serif" : CARD_FONT,
           width: "100%",
           maxWidth: typeof window !== "undefined" ? Math.min(maxW, window.innerWidth - 32) : maxW,
           margin: "0 auto",
@@ -463,8 +545,9 @@ function GraphicCard({ children, cardRef, label, light = false, accent = "251,19
         <div style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 2 }}>
           <img src="/deep433.jpg" alt="Deep433" crossOrigin="anonymous" style={{ width: 30, height: 30, borderRadius: "50%", objectFit: "cover", boxShadow: light ? "none" : "0 0 0 2px #fbbf24" }} />
         </div>
-        <div style={{ position: "relative", zIndex: 1 }}>
+        <div ref={lookRef} style={{ position: "relative", zIndex: 1 }}>
           {children}
+          {!light && <div data-d433-footer="1" style={{ textAlign: "center", fontFamily: CARD_FONT, fontSize: 15, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", color: "#94a3b8", padding: "4px 0 12px" }}>Deep433 · only on Deep433</div>}
         </div>
       </div>
       <div style={{ fontSize: 13, color: "#e2e8f0", textAlign: "center", marginTop: 8 }}>{label}</div>
@@ -11528,7 +11611,7 @@ function BestOfEuropeGraphic() {
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
                     {statKey !== "leagueTotals" && t.logo && <img src={t.logo} alt="" crossOrigin="anonymous" style={{ width: 22, height: 22, objectFit: "contain", flexShrink: 0 }} />}
                     <span style={{ fontSize: 13, fontWeight: 800, color: "#f0f0f0", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.team}</span>
-                    <span style={{ fontSize: 10, color: "#e2e8f0" }}>{statKey === "leagueTotals" ? `${t.n} teams · ${t.matches} matches · ${usePerGame ? t.goals + " goals" : t.perMatch + " a match"}` : (scope === "all" ? `${t.leagueLabel} · ${t.played} played` : t.leagueLabel)}</span>
+                    <span style={{ fontSize: 10, color: "#e2e8f0" }}>{statKey === "leagueTotals" ? `${t.n} teams · ${t.matches} matches · ${usePerGame ? t.goals + " goals" : t.perMatch.toFixed(2) + " a match"}` : (scope === "all" ? `${t.leagueLabel} · ${t.played} played` : t.leagueLabel)}</span>
                     <span style={{ fontSize: 17, fontWeight: 900, color: activeStat.color, minWidth: 26, textAlign: "right" }}>{statKey === "leagueTotals" ? fmt(lval(t)) : (usePerGame ? fmt(val(t)) : (t[statKey] ?? "—"))}</span>
                   </div>
                   <div style={{ height: 7, background: "#1a1a24", borderRadius: 4, overflow: "hidden" }}>
@@ -14020,7 +14103,7 @@ function PlayerTrajectoryGraphic() {
     if (!p) return;
 
     updateSlot(index, { loadingSeasons: true, seasons: null });
-    const currentSeason = 2025;
+    const currentSeason = new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1; // season starts in July or later
     const results = [];
     for (let i = 0; i <= YEARS_BACK; i++) {
       const season = currentSeason - i;
@@ -14100,7 +14183,7 @@ function PlayerTrajectoryGraphic() {
           return (
             <g key={gi}>
               <line x1={padL} y1={y} x2={chartW - padR} y2={y} stroke="#1e1e30" strokeWidth="1" />
-              <text x={padL - 4} y={y + 3} fill="#5a5a6a" fontSize="7" fontWeight="600" textAnchor="end">{v}</text>
+              <text x={padL - 4} y={y + 3} fill="#7a8599" fontSize="8" fontWeight="600" textAnchor="end">{v}</text>
             </g>
           );
         })}
@@ -14122,12 +14205,12 @@ function PlayerTrajectoryGraphic() {
                 return (
                   <g key={pi}>
                     <rect x={barX} y={barY} width={barW} height={barH} fill={colors[pi]} rx={metricMode === "defensive" ? "0" : metricMode === "creative" ? "5" : metricMode === "overall" ? "1" : "2"} />
-                    <text x={barX + barW / 2} y={barY - 4} fill={colors[pi]} fontSize="9" fontWeight="900" textAnchor="middle">{barValue}</text>
+                    <text x={barX + barW / 2} y={barY - 4} fill={colors[pi]} fontSize="10.5" fontWeight="900" textAnchor="middle">{barValue}</text>
                   </g>
                 );
               })}
               {/* Season label */}
-              <text x={groupCenter} y={padT + plotH + 12} fill="#e2e8f0" fontSize="8" fontWeight="700" textAnchor="middle">{label}</text>
+              <text x={groupCenter} y={padT + plotH + 12} fill="#e2e8f0" fontSize="9.5" fontWeight="700" textAnchor="middle">{label}</text>
               {/* Split breakdown, stacked one line per player with real spacing.
                   Deliberately smaller and more muted than the main bar labels
                   so the eye stays on the combined totals first. */}
@@ -14136,7 +14219,7 @@ function PlayerTrajectoryGraphic() {
                 if (s[primaryKey] === null) return null;
                 const splitText = isCombinable ? `${s[primaryKey]}+${s[secondaryKey]}` : metricMode === "overall" ? `${Number(s[secondaryKey]).toFixed(1)} rtg` : `${s[secondaryKey]}%`;
                 return (
-                  <text key={pi} x={groupCenter} y={padT + plotH + 23 + pi * 9} fill={colors[pi]} fillOpacity="0.7" fontSize="6.5" fontWeight="700" textAnchor="middle">{splitText}</text>
+                  <text key={pi} x={groupCenter} y={padT + plotH + 23 + pi * 9} fill={colors[pi]} fillOpacity="0.7" fontSize="8" fontWeight="700" textAnchor="middle">{splitText}</text>
                 );
               })}
 
@@ -14210,29 +14293,62 @@ function PlayerTrajectoryGraphic() {
       {anyPlayerLoaded && (
         <>
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
-            <div style={{ padding: "22px 18px" }}>
-              <div style={{ textAlign: "center", marginTop: 8, marginBottom: 10 }}>
-                <div style={{ display: "flex", justifyContent: "center", gap: 14, flexWrap: "wrap" }}>
-                  {slots.slice(0, activeSlots).filter(s => s.basePlayer).map((s, i) => (
-                    <span key={i} style={{ fontSize: 12, fontWeight: 900, color: ["#4ade80", "#a855f7", "#f59e0b"][i] }}>● {s.basePlayer.name}</span>
-                  ))}
+            {(() => {
+              const shown = slots.slice(0, activeSlots).filter(s => s.basePlayer);
+              const single = shown.length === 1 && shown[0].seasons;
+              const modeLabel = metricMode === "defensive" ? "Tackles + Interceptions" : metricMode === "creative" ? "Key Passes and Pass Accuracy" : metricMode === "overall" ? "Appearances and Rating" : "Goals + Assists";
+              const cols = ["#4ade80", "#a855f7", "#f59e0b"];
+              const rows = [
+                ["Goals", "goals"], ["Assists", "assists"], ["Tackles", "tackles"], ["Interceptions", "interceptions"],
+                ["Key passes", "keyPasses"], ["Pass accuracy", "passAccuracy"], ["Appearances", "appearances"], ["Rating", "rating"],
+              ];
+              const fmt = (k, v) => (v === null || v === undefined || v === "" ? "—" : k === "rating" ? Number(v).toFixed(1) : k === "passAccuracy" ? `${Math.round(v)}%` : v);
+              const GRID5 = "112px repeat(5, minmax(0, 1fr))";
+              return (
+                <div style={{ padding: "54px 14px 8px" }}>
+                  <div style={{ textAlign: "center" }}>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>{shown.map(s => s.basePlayer.name).join(" vs ")}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>{`Last ${YEARS_BACK + 1} seasons · ${modeLabel}`}</div>
+                  </div>
+                  {shown.length > 1 && (
+                    <div style={{ display: "flex", justifyContent: "center", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
+                      {shown.map((s, i) => (
+                        <span key={i} style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 800, letterSpacing: 1, color: cols[i] }}>● {s.basePlayer.name} · {(s.seasons || []).reduce((sum, x) => sum + (x.appearances || 0), 0)} apps</span>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "12px 8px 6px", marginTop: 12 }}>
+                    {renderGroupedBarChart()}
+                  </div>
+                  {single && (
+                    <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "8px 8px 6px", marginTop: 10 }}>
+                      <div style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, padding: "0 6px 4px", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 800, letterSpacing: 1, color: "#64748b", textTransform: "uppercase" }}>
+                        <div />
+                        {shown[0].seasons.map((x, i) => <div key={i} style={{ textAlign: "center" }}>{x.season}</div>)}
+                      </div>
+                      {rows.map(([label, key], ri) => {
+                        const vals = shown[0].seasons.map(x => (typeof x[key] === "number" ? x[key] : null));
+                        const best = Math.max(...vals.filter(v => v !== null), -Infinity);
+                        return (
+                          <div key={key} style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, alignItems: "center", padding: "3px 6px", borderRadius: 8, background: ri % 2 === 0 ? "rgba(255,255,255,0.045)" : "transparent" }}>
+                            <div style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 800, color: "#cbd5e1", whiteSpace: "nowrap" }}>{label}</div>
+                            {shown[0].seasons.map((x, i) => (
+                              <div key={i} style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 900, textAlign: "center", color: vals[i] !== null && vals[i] === best ? "#fbbf24" : vals[i] === null ? "#475569" : "#ffffff" }}>{fmt(key, x[key])}</div>
+                            ))}
+                          </div>
+                        );
+                      })}
+                      {shown[0].seasons.some(x => typeof x.team === "string" && x.team) && (
+                        <div style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, padding: "6px 6px 2px", borderTop: "1px solid #23232f", marginTop: 4 }}>
+                          <div style={{ fontFamily: CXI_FONT, fontSize: 14, fontWeight: 800, color: "#64748b", textTransform: "uppercase", letterSpacing: 1 }}>Club</div>
+                          {shown[0].seasons.map((x, i) => <div key={i} style={{ fontFamily: CXI_FONT, fontSize: 14, fontWeight: 700, color: "#94a3b8", textAlign: "center", lineHeight: 1.1 }}>{typeof x.team === "string" ? x.team : ""}</div>)}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div style={{ display: "flex", justifyContent: "center", gap: 14, flexWrap: "wrap", marginTop: 4 }}>
-                  {slots.slice(0, activeSlots).filter(s => s.basePlayer).map((s, i) => {
-                    const totalApps = (s.seasons || []).reduce((sum, season) => sum + (season.appearances || 0), 0);
-                    return (
-                      <span key={i} style={{ fontSize: 10, fontWeight: 700, color: ["#4ade80", "#a855f7", "#f59e0b"][i] }}>{totalApps} apps</span>
-                    );
-                  })}
-                </div>
-                <div style={{ marginTop: 8, display: "inline-block", background: metricMode === "defensive" ? "#4ade8015" : metricMode === "creative" ? "#a855f715" : metricMode === "overall" ? "#60a5fa15" : "#f59e0b15", border: `1px solid ${metricMode === "defensive" ? "#4ade8050" : metricMode === "creative" ? "#a855f750" : metricMode === "overall" ? "#60a5fa50" : "#f59e0b50"}`, borderRadius: 6, padding: "4px 12px" }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: "#f0f0f0" }}>
-                    {metricMode === "defensive" ? "🛡️ Tackles + Interceptions" : metricMode === "creative" ? "🎨 Key Passes & Pass Accuracy" : metricMode === "overall" ? "📊 Appearances & Rating" : "⚽ Goals + Assists"}
-                  </span>
-                </div>
-              </div>
-              {renderGroupedBarChart()}
-            </div>
+              );
+            })()}
           </GraphicCard>
           <button onClick={() => download(false)} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>
             {downloading ? "Generating..." : "⬇ Download PNG"}
