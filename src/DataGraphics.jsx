@@ -502,7 +502,7 @@ function applyCardLook(root) {
     const h = track.getBoundingClientRect().height;
     if (h < 3 || h > 14 || track.children.length !== 1 || getComputedStyle(track).overflow !== "hidden") return;
     const fill = track.children[0];
-    if (fill.style.width && fill.style.width.endsWith("%") && fill.style.height === "100%") {
+    if (!fill.hasAttribute("data-keep-color") && fill.style.width && fill.style.width.endsWith("%") && fill.style.height === "100%") {
       setStyle(fill, { backgroundColor: CARD_BAR, backgroundImage: "none" });
     }
   });
@@ -14320,8 +14320,8 @@ function PlayerTrajectoryGraphic() {
                     })}
                   </div>
                   <div style={{ textAlign: "center" }}>
-                    <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>{shown.map(s => s.basePlayer.name).join(" vs ")}</div>
-                    <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>{`Last ${YEARS_BACK + 1} seasons · ${modeLabel}`}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>Trajectory</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>{`${shown.map(s => s.basePlayer.name).join(" vs ")} · Last ${YEARS_BACK + 1} seasons`}</div>
                   </div>
                   {shown.length > 1 && (
                     <div style={{ display: "flex", justifyContent: "center", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
@@ -14330,9 +14330,12 @@ function PlayerTrajectoryGraphic() {
                       ))}
                     </div>
                   )}
-                  <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "12px 8px 6px", marginTop: 12 }}>
-                    {renderGroupedBarChart()}
-                  </div>
+                  {!single && (
+                    <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "12px 8px 6px", marginTop: 12 }}>
+                      <div style={{ fontFamily: CXI_FONT, fontSize: 15, fontWeight: 800, letterSpacing: 2, color: "#94a3b8", textTransform: "uppercase", textAlign: "center", marginBottom: 4 }}>{modeLabel}</div>
+                      {renderGroupedBarChart()}
+                    </div>
+                  )}
                   {single && (
                     <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "8px 8px 6px", marginTop: 10 }}>
                       <div style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, padding: "0 6px 4px", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 800, letterSpacing: 1, color: "#64748b", textTransform: "uppercase" }}>
@@ -14345,9 +14348,19 @@ function PlayerTrajectoryGraphic() {
                         return (
                           <div key={key} style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, alignItems: "center", padding: "3px 6px", borderRadius: 8, background: ri % 2 === 0 ? "rgba(255,255,255,0.045)" : "transparent" }}>
                             <div style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 800, color: "#cbd5e1", whiteSpace: "nowrap" }}>{label}</div>
-                            {shown[0].seasons.map((x, i) => (
-                              <div key={i} style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 900, textAlign: "center", color: vals[i] !== null && vals[i] === best ? "#fbbf24" : vals[i] === null ? "#475569" : "#ffffff" }}>{fmt(key, x[key])}</div>
-                            ))}
+                            {shown[0].seasons.map((x, i) => {
+                              const lo = key === "rating" ? 5 : 0;
+                              const pct = vals[i] === null || !(best > lo) ? 0 : Math.max(((vals[i] - lo) / (best - lo)) * 100, 6);
+                              const isBest = vals[i] !== null && vals[i] === best;
+                              return (
+                                <div key={i} style={{ textAlign: "center" }}>
+                                  <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 900, lineHeight: 1.05, color: isBest ? "#fbbf24" : vals[i] === null ? "#475569" : "#ffffff" }}>{fmt(key, x[key])}</div>
+                                  <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.08)", margin: "2px 6px 0", overflow: "hidden" }}>
+                                    <div data-keep-color="1" style={{ width: `${pct}%`, height: "100%", background: isBest ? "#fbbf24" : "#a855f7", borderRadius: 2 }} />
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         );
                       })}
