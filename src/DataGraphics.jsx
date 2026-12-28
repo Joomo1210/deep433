@@ -14338,7 +14338,7 @@ function PlayerTrajectoryGraphic() {
                   )}
                   {single && (
                     <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "8px 8px 6px", marginTop: 10 }}>
-                      <div style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, padding: "0 6px 4px", fontFamily: CXI_FONT, fontSize: 15, fontWeight: 800, letterSpacing: 1, color: "#64748b", textTransform: "uppercase" }}>
+                      <div style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, padding: "0 6px 4px", fontFamily: CXI_FONT, fontSize: 17, fontWeight: 900, letterSpacing: 1, color: "#f1f5f9", textTransform: "uppercase" }}>
                         <div />
                         {shown[0].seasons.map((x, i) => <div key={i} style={{ textAlign: "center" }}>{x.season}</div>)}
                       </div>
@@ -14366,9 +14366,9 @@ function PlayerTrajectoryGraphic() {
                       })}
                       {shown[0].seasons.some(x => typeof x.team === "string" && x.team) && (
                         <div style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, padding: "6px 6px 2px", borderTop: "1px solid #23232f", marginTop: 4 }}>
-                          <div style={{ fontFamily: CXI_FONT, fontSize: 14, fontWeight: 800, color: "#64748b", textTransform: "uppercase", letterSpacing: 1 }}>Club</div>
+                          <div style={{ fontFamily: CXI_FONT, fontSize: 16, fontWeight: 900, color: "#cbd5e1", textTransform: "uppercase", letterSpacing: 1 }}>Club</div>
                           {shown[0].seasons.map((x, i) => (
-                            <div key={i} style={{ fontFamily: CXI_FONT, fontSize: 14, fontWeight: 700, color: "#94a3b8", textAlign: "center", lineHeight: 1.1 }}>
+                            <div key={i} style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 900, color: "#ffffff", textAlign: "center", lineHeight: 1.1 }}>
                               {x.teamLogo && <img src={x.teamLogo} alt="" crossOrigin="anonymous" style={{ width: 24, height: 24, objectFit: "contain", display: "block", margin: "0 auto 3px" }} />}
                               {typeof x.team === "string" ? x.team : ""}
                             </div>
