@@ -14055,6 +14055,29 @@ function TeamOfWeekGraphic() {
 }
 
 // ─── PLAYER TRAJECTORY (one player, multiple past seasons) ──────────────────
+const TRAJ_FIELDS = ["goals", "assists", "appearances", "minutes", "rating", "tackles", "interceptions", "keyPasses", "passAccuracy", "shots", "shotsOnTarget", "dribbles", "duelsWon", "duelsTotal", "blocks", "passesTotal", "saves", "goalsConceded", "penaltySaved", "foulsCommitted", "foulsDrawn"];
+const blankSeason = (label) => { const row = { season: label, team: null, teamLogo: null, photo: null, position: null }; TRAJ_FIELDS.forEach(k => { row[k] = null; }); return row; };
+// A season counts as real when the player has appearances (or a club) for it.
+const hasSeasonData = (x) => !!x && (x.team || (x.appearances !== null && x.appearances !== undefined));
+// Role from the API position: "GK" | "DEF" | "MID" | "ATT"
+const roleOf = (seasons, basePlayer) => {
+  const pos = String((seasons || []).filter(x => x.position).slice(-1)[0]?.position || basePlayer?.position || "").toLowerCase();
+  return pos.startsWith("goal") ? "GK" : pos.startsWith("def") ? "DEF" : pos.startsWith("mid") ? "MID" : "ATT";
+};
+const modeForRole = (role) => (role === "GK" ? "keeper" : role === "DEF" ? "defensive" : role === "MID" ? "creative" : "attacking");
+// The rows of the single-player table for each role. "pct" rows are worked out from two totals. low = lower is better.
+const TRAJ_ROWS = {
+  ATT: [["Goals", "goals"], ["Assists", "assists"], ["Shots", "shots"], ["On target", "shotsOnTarget"], ["Take-ons", "dribbles"], ["Key passes", "keyPasses"], ["Appearances", "appearances"], ["Rating", "rating"]],
+  MID: [["Goals", "goals"], ["Assists", "assists"], ["Key passes", "keyPasses"], ["Pass accuracy", "passAccuracy"], ["Tackles", "tackles"], ["Interceptions", "interceptions"], ["Duels won", "duelPct"], ["Appearances", "appearances"], ["Rating", "rating"]],
+  DEF: [["Tackles", "tackles"], ["Interceptions", "interceptions"], ["Blocks", "blocks"], ["Duels won", "duelPct"], ["Pass accuracy", "passAccuracy"], ["Goals", "goals"], ["Appearances", "appearances"], ["Rating", "rating"]],
+  GK: [["Saves", "saves"], ["Conceded", "goalsConceded", true], ["Save %", "savePct"], ["Pens saved", "penaltySaved"], ["Pass accuracy", "passAccuracy"], ["Minutes", "minutes"], ["Appearances", "appearances"], ["Rating", "rating"]],
+};
+const trajValue = (x, key) => {
+  if (key === "duelPct") return x.duelsTotal > 0 && x.duelsWon !== null ? (x.duelsWon / x.duelsTotal) * 100 : null;
+  if (key === "savePct") return x.saves !== null && x.goalsConceded !== null && x.saves + x.goalsConceded > 0 ? (x.saves / (x.saves + x.goalsConceded)) * 100 : null;
+  return typeof x[key] === "number" ? x[key] : null;
+};
+
 function PlayerTrajectoryGraphic() {
   const cardRef = useRef(null);
   const YEARS_BACK = 4; // current season + 4 prior = 5 seasons shown
@@ -14107,19 +14130,26 @@ function PlayerTrajectoryGraphic() {
     const results = [];
     for (let i = 0; i <= YEARS_BACK; i++) {
       const season = currentSeason - i;
+      const label = `${season}-${String(season + 1).slice(-2)}`;
       try {
         const r = await fetch(`/api/team-stats?mode=playerseason&playerId=${pid}&season=${season}`);
         const d = await r.json();
-        if (d.available) {
-          results.push({ season: `${season}-${String(season + 1).slice(-2)}`, team: d.team, teamLogo: d.teamLogo, photo: d.photo, goals: d.goals, assists: d.assists, appearances: d.appearances, rating: d.rating, tackles: d.tackles, interceptions: d.interceptions, keyPasses: d.keyPasses, passAccuracy: d.passAccuracy });
+        // A season only counts when the API really has it. It quietly falls back to the previous season when the
+        // requested one is empty, which would show the same numbers twice.
+        if (d.available && (d.seasonUsed === undefined || d.seasonUsed === season)) {
+          const row = { season: label, team: d.team, teamLogo: d.teamLogo, photo: d.photo, position: d.position };
+          TRAJ_FIELDS.forEach(k => { row[k] = d[k] === undefined ? null : d[k]; });
+          results.push(row);
         } else {
-          results.push({ season: `${season}-${String(season + 1).slice(-2)}`, team: null, goals: null, assists: null, appearances: null, rating: null, tackles: null, interceptions: null, keyPasses: null, passAccuracy: null });
+          results.push(blankSeason(label));
         }
       } catch {
-        results.push({ season: `${season}-${String(season + 1).slice(-2)}`, team: null, goals: null, assists: null, appearances: null, rating: null, tackles: null, interceptions: null, keyPasses: null, passAccuracy: null });
+        results.push(blankSeason(label));
       }
     }
-    updateSlot(index, { seasons: results.reverse(), loadingSeasons: false });
+    const ordered = results.reverse();
+    updateSlot(index, { seasons: ordered, loadingSeasons: false });
+    if (index === 0) setMetricMode(modeForRole(roleOf(ordered, p)));
   };
 
   const download = async (transparent = false) => {
@@ -14131,12 +14161,20 @@ function PlayerTrajectoryGraphic() {
     setDownloading(false);
   };
 
+  // Players with a shorter career show only the seasons they have: drop the empty seasons at the start.
+  const startIdx = () => {
+    const act = slots.slice(0, activeSlots).filter(sl => sl.seasons && sl.basePlayer);
+    if (!act.length) return 0;
+    return Math.min(...act.map(sl => { const k = sl.seasons.findIndex(hasSeasonData); return k < 0 ? 0 : k; }));
+  };
+  const vs = (sl) => (sl.seasons || []).slice(startIdx());
+
   const renderGroupedBarChart = () => {
     const activePlayers = slots.slice(0, activeSlots).filter(s => s.seasons && s.basePlayer);
     if (activePlayers.length === 0) return null;
 
-    const primaryKey = metricMode === "defensive" ? "tackles" : metricMode === "creative" ? "keyPasses" : metricMode === "overall" ? "appearances" : "goals";
-    const secondaryKey = metricMode === "defensive" ? "interceptions" : metricMode === "creative" ? "passAccuracy" : metricMode === "overall" ? "rating" : "assists";
+    const primaryKey = metricMode === "keeper" ? "saves" : metricMode === "defensive" ? "tackles" : metricMode === "creative" ? "keyPasses" : metricMode === "overall" ? "appearances" : "goals";
+    const secondaryKey = metricMode === "keeper" ? "goalsConceded" : metricMode === "defensive" ? "interceptions" : metricMode === "creative" ? "passAccuracy" : metricMode === "overall" ? "rating" : "assists";
     // Combining into one "total" bar only makes sense when both metrics are
     // counts (Goals+Assists, Tackles+Interceptions). Creative mode mixes a
     // count (Key Passes) with a percentage (Pass Accuracy), and Overall mode
@@ -14147,11 +14185,11 @@ function PlayerTrajectoryGraphic() {
 
     // All players share the same season labels (same YEARS_BACK loop), so
     // use the first active player's season list as the shared x-axis.
-    const seasonLabels = activePlayers[0].seasons.map(s => s.season);
+    const seasonLabels = vs(activePlayers[0]).map(s => s.season);
     const colors = ["#4ade80", "#a855f7", "#f59e0b"];
 
     const maxBarValue = Math.max(
-      ...activePlayers.flatMap(p => p.seasons.map(s => s[primaryKey] !== null ? getBarValue(s) : 0)),
+      ...activePlayers.flatMap(p => vs(p).map(s => s[primaryKey] !== null ? getBarValue(s) : 0)),
       1
     );
     // Round the axis max up to a clean multiple of 10 for readable gridline values
@@ -14196,7 +14234,7 @@ function PlayerTrajectoryGraphic() {
           return (
             <g key={si}>
               {activePlayers.map((p, pi) => {
-                const s = p.seasons[si];
+                const s = vs(p)[si];
                 const barX = startX + pi * (barW + barGap);
                 if (s[primaryKey] === null) return null;
                 const barValue = getBarValue(s);
@@ -14215,9 +14253,9 @@ function PlayerTrajectoryGraphic() {
                   Deliberately smaller and more muted than the main bar labels
                   so the eye stays on the combined totals first. */}
               {activePlayers.map((p, pi) => {
-                const s = p.seasons[si];
+                const s = vs(p)[si];
                 if (s[primaryKey] === null) return null;
-                const splitText = isCombinable ? `${s[primaryKey]}+${s[secondaryKey]}` : metricMode === "overall" ? `${Number(s[secondaryKey]).toFixed(1)} rtg` : `${s[secondaryKey]}%`;
+                const splitText = isCombinable ? `${s[primaryKey]}+${s[secondaryKey]}` : metricMode === "keeper" ? `${s[secondaryKey]} conceded` : metricMode === "overall" ? `${Number(s[secondaryKey]).toFixed(1)} rtg` : `${s[secondaryKey]}%`;
                 return (
                   <text key={pi} x={groupCenter} y={padT + plotH + 23 + pi * 9} fill={colors[pi]} fillOpacity="0.7" fontSize="8" fontWeight="700" textAnchor="middle">{splitText}</text>
                 );
@@ -14234,10 +14272,10 @@ function PlayerTrajectoryGraphic() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ fontSize: 11, color: "#e2e8f0" }}>Compare up to 3 players' trajectory across the last {YEARS_BACK + 1} seasons.</div>
+      <div style={{ fontSize: 11, color: "#e2e8f0" }}>Compare up to 3 players' trajectory across the last {YEARS_BACK + 1} seasons (fewer if a player has a shorter career). The table changes with the player's position: forwards, midfielders, defenders and goalkeepers each get their own stats.</div>
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {[{ v: "attacking", label: "⚽ Goals & Assists" }, { v: "defensive", label: "🛡️ Tackles & Interceptions" }, { v: "creative", label: "🎨 Key Passes & Pass Accuracy" }, { v: "overall", label: "📊 Appearances & Rating" }].map(t => (
+        {[{ v: "attacking", label: "⚽ Goals & Assists" }, { v: "defensive", label: "🛡️ Tackles & Interceptions" }, { v: "creative", label: "🎨 Key Passes & Pass Accuracy" }, { v: "overall", label: "📊 Appearances & Rating" }, { v: "keeper", label: "🧤 Saves & Goals Conceded" }].map(t => (
           <button
             key={t.v}
             onClick={() => setMetricMode(t.v)}
@@ -14296,14 +14334,16 @@ function PlayerTrajectoryGraphic() {
             {(() => {
               const shown = slots.slice(0, activeSlots).filter(s => s.basePlayer);
               const single = shown.length === 1 && shown[0].seasons;
-              const modeLabel = metricMode === "defensive" ? "Tackles + Interceptions" : metricMode === "creative" ? "Key Passes and Pass Accuracy" : metricMode === "overall" ? "Appearances and Rating" : "Goals + Assists";
+              const modeLabel = metricMode === "keeper" ? "Saves and Goals Conceded" : metricMode === "defensive" ? "Tackles + Interceptions" : metricMode === "creative" ? "Key Passes and Pass Accuracy" : metricMode === "overall" ? "Appearances and Rating" : "Goals + Assists";
               const cols = ["#4ade80", "#a855f7", "#f59e0b"];
-              const rows = [
-                ["Goals", "goals"], ["Assists", "assists"], ["Tackles", "tackles"], ["Interceptions", "interceptions"],
-                ["Key passes", "keyPasses"], ["Pass accuracy", "passAccuracy"], ["Appearances", "appearances"], ["Rating", "rating"],
-              ];
-              const fmt = (k, v) => (v === null || v === undefined || v === "" ? "—" : k === "rating" ? Number(v).toFixed(1) : k === "passAccuracy" ? `${Math.round(v)}%` : v);
-              const GRID5 = "112px repeat(5, minmax(0, 1fr))";
+              const mainSlot = shown[0];
+              const role = mainSlot && mainSlot.seasons ? roleOf(mainSlot.seasons, mainSlot.basePlayer) : "ATT";
+              const rows = TRAJ_ROWS[role];
+              const seasonsShown = mainSlot && mainSlot.seasons ? vs(mainSlot) : [];
+              const nSeasons = single ? seasonsShown.length : Math.max(1, ...shown.map(sl => vs(sl).length));
+              const seasonsWord = `Last ${nSeasons} season${nSeasons === 1 ? "" : "s"}`;
+              const fmt = (k, v) => (v === null || v === undefined || v === "" ? "—" : k === "rating" ? Number(v).toFixed(1) : (k === "passAccuracy" || k === "duelPct" || k === "savePct") ? `${Math.round(v)}%` : v);
+              const GRID5 = `112px repeat(${Math.max(nSeasons, 1)}, minmax(0, 1fr))`;
               return (
                 <div style={{ padding: "54px 14px 8px" }}>
                   <div style={{ display: "flex", justifyContent: "center", gap: 14, marginBottom: 6 }}>
@@ -14320,13 +14360,13 @@ function PlayerTrajectoryGraphic() {
                     })}
                   </div>
                   <div style={{ textAlign: "center" }}>
-                    <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>{`${shown.map(s => s.basePlayer.name).join(" vs ")} · Last ${YEARS_BACK + 1} seasons`}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>{`${shown.map(s => s.basePlayer.name).join(" vs ")} · ${seasonsWord}`}</div>
                     <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>Trajectory</div>
                   </div>
                   {shown.length > 1 && (
                     <div style={{ display: "flex", justifyContent: "center", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
                       {shown.map((s, i) => (
-                        <span key={i} style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 800, letterSpacing: 1, color: cols[i] }}>● {s.basePlayer.name} · {(s.seasons || []).reduce((sum, x) => sum + (x.appearances || 0), 0)} apps</span>
+                        <span key={i} style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 800, letterSpacing: 1, color: cols[i] }}>● {s.basePlayer.name} · {vs(s).reduce((sum, x) => sum + (x.appearances || 0), 0)} apps</span>
                       ))}
                     </div>
                   )}
@@ -14340,21 +14380,22 @@ function PlayerTrajectoryGraphic() {
                     <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "8px 8px 6px", marginTop: 10 }}>
                       <div style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, padding: "0 6px 4px", fontFamily: CXI_FONT, fontSize: 13, fontWeight: 900, letterSpacing: 0, color: "#ffffff", textTransform: "uppercase" }}>
                         <div />
-                        {shown[0].seasons.map((x, i) => <div key={i} style={{ textAlign: "center", whiteSpace: "nowrap" }}>{x.season}</div>)}
+                        {seasonsShown.map((x, i) => <div key={i} style={{ textAlign: "center", whiteSpace: "nowrap" }}>{x.season}</div>)}
                       </div>
-                      {rows.map(([label, key], ri) => {
-                        const vals = shown[0].seasons.map(x => (typeof x[key] === "number" ? x[key] : null));
-                        const best = Math.max(...vals.filter(v => v !== null), -Infinity);
+                      {rows.map(([label, key, lowBest], ri) => {
+                        const vals = seasonsShown.map(x => trajValue(x, key));
+                        const present = vals.filter(v => v !== null);
+                        const best = lowBest ? Math.min(...present, Infinity) : Math.max(...present, -Infinity);
                         return (
                           <div key={key} style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, alignItems: "center", padding: "3px 6px", borderRadius: 8, background: ri % 2 === 0 ? "rgba(255,255,255,0.045)" : "transparent" }}>
                             <div style={{ fontFamily: CXI_FONT, fontSize: 18, fontWeight: 800, color: "#cbd5e1", whiteSpace: "nowrap" }}>{label}</div>
-                            {shown[0].seasons.map((x, i) => {
+                            {seasonsShown.map((x, i) => {
                               const lo = key === "rating" ? 5 : 0;
-                              const pct = vals[i] === null || !(best > lo) ? 0 : Math.max(((vals[i] - lo) / (best - lo)) * 100, 6);
+                              const pct = vals[i] === null ? 0 : lowBest ? (vals[i] > 0 && best > 0 ? Math.max((best / vals[i]) * 100, 6) : 100) : !(best > lo) ? 0 : Math.max(((vals[i] - lo) / (best - lo)) * 100, 6);
                               const isBest = vals[i] !== null && vals[i] === best;
                               return (
                                 <div key={i} style={{ textAlign: "center" }}>
-                                  <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 900, lineHeight: 1.05, color: isBest ? "#fbbf24" : vals[i] === null ? "#475569" : "#ffffff" }}>{fmt(key, x[key])}</div>
+                                  <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 900, lineHeight: 1.05, color: isBest ? "#fbbf24" : vals[i] === null ? "#475569" : "#ffffff" }}>{fmt(key, vals[i])}</div>
                                   <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.08)", margin: "2px 6px 0", overflow: "hidden" }}>
                                     <div data-keep-color="1" style={{ width: `${pct}%`, height: "100%", background: isBest ? "#fbbf24" : "#a855f7", borderRadius: 2 }} />
                                   </div>
@@ -14364,10 +14405,10 @@ function PlayerTrajectoryGraphic() {
                           </div>
                         );
                       })}
-                      {shown[0].seasons.some(x => typeof x.team === "string" && x.team) && (
+                      {seasonsShown.some(x => typeof x.team === "string" && x.team) && (
                         <div style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, padding: "6px 6px 2px", borderTop: "1px solid #23232f", marginTop: 4 }}>
                           <div style={{ fontFamily: CXI_FONT, fontSize: 16, fontWeight: 900, color: "#cbd5e1", textTransform: "uppercase", letterSpacing: 1 }}>Club</div>
-                          {shown[0].seasons.map((x, i) => (
+                          {seasonsShown.map((x, i) => (
                             <div key={i} style={{ fontFamily: CXI_FONT, minWidth: 0, fontSize: 12, fontWeight: 800, color: "#ffffff", textAlign: "center", lineHeight: 1.1, overflowWrap: "anywhere" }}>
                               {x.teamLogo && <img src={x.teamLogo} alt="" crossOrigin="anonymous" style={{ width: 24, height: 24, objectFit: "contain", display: "block", margin: "0 auto 3px" }} />}
                               {typeof x.team === "string" ? x.team.replace("Manchester", "Man").replace("United", "Utd").replace("Wanderers", "Wand.") : ""}
