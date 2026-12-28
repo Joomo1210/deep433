@@ -14320,8 +14320,8 @@ function PlayerTrajectoryGraphic() {
                     })}
                   </div>
                   <div style={{ textAlign: "center" }}>
-                    <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>Trajectory</div>
-                    <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>{`${shown.map(s => s.basePlayer.name).join(" vs ")} · Last ${YEARS_BACK + 1} seasons`}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>{`${shown.map(s => s.basePlayer.name).join(" vs ")} · Last ${YEARS_BACK + 1} seasons`}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>Trajectory</div>
                   </div>
                   {shown.length > 1 && (
                     <div style={{ display: "flex", justifyContent: "center", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
