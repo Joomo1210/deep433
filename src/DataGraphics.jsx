@@ -14111,7 +14111,7 @@ function PlayerTrajectoryGraphic() {
         const r = await fetch(`/api/team-stats?mode=playerseason&playerId=${pid}&season=${season}`);
         const d = await r.json();
         if (d.available) {
-          results.push({ season: `${season}-${String(season + 1).slice(-2)}`, team: d.team, goals: d.goals, assists: d.assists, appearances: d.appearances, rating: d.rating, tackles: d.tackles, interceptions: d.interceptions, keyPasses: d.keyPasses, passAccuracy: d.passAccuracy });
+          results.push({ season: `${season}-${String(season + 1).slice(-2)}`, team: d.team, teamLogo: d.teamLogo, photo: d.photo, goals: d.goals, assists: d.assists, appearances: d.appearances, rating: d.rating, tackles: d.tackles, interceptions: d.interceptions, keyPasses: d.keyPasses, passAccuracy: d.passAccuracy });
         } else {
           results.push({ season: `${season}-${String(season + 1).slice(-2)}`, team: null, goals: null, assists: null, appearances: null, rating: null, tackles: null, interceptions: null, keyPasses: null, passAccuracy: null });
         }
@@ -14306,6 +14306,19 @@ function PlayerTrajectoryGraphic() {
               const GRID5 = "112px repeat(5, minmax(0, 1fr))";
               return (
                 <div style={{ padding: "54px 14px 8px" }}>
+                  <div style={{ display: "flex", justifyContent: "center", gap: 14, marginBottom: 6 }}>
+                    {shown.map((sl, i) => {
+                      const last = (sl.seasons || []).filter(x => x.team).slice(-1)[0];
+                      const pic = sl.basePlayer.photo || (sl.seasons || []).map(x => x.photo).filter(Boolean)[0];
+                      const size = shown.length === 1 ? 112 : shown.length === 2 ? 96 : 80;
+                      return (
+                        <div key={i} style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
+                          {pic ? <img src={pic} alt="" crossOrigin="anonymous" style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover", background: "#1e2640", border: `4px solid ${shown.length === 1 ? "#fbbf24" : cols[i]}`, display: "block" }} /> : <div style={{ width: size, height: size, borderRadius: "50%", background: "#1e2640", border: `4px solid ${shown.length === 1 ? "#fbbf24" : cols[i]}` }} />}
+                          {last && last.teamLogo && <img src={last.teamLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -6, bottom: -4, width: size * 0.36, height: size * 0.36, objectFit: "contain", background: "#ffffff", borderRadius: "50%", padding: 3, border: "2px solid #0b0f1c", boxSizing: "border-box" }} />}
+                        </div>
+                      );
+                    })}
+                  </div>
                   <div style={{ textAlign: "center" }}>
                     <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>{shown.map(s => s.basePlayer.name).join(" vs ")}</div>
                     <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>{`Last ${YEARS_BACK + 1} seasons · ${modeLabel}`}</div>
@@ -14341,7 +14354,12 @@ function PlayerTrajectoryGraphic() {
                       {shown[0].seasons.some(x => typeof x.team === "string" && x.team) && (
                         <div style={{ display: "grid", gridTemplateColumns: GRID5, gap: 4, padding: "6px 6px 2px", borderTop: "1px solid #23232f", marginTop: 4 }}>
                           <div style={{ fontFamily: CXI_FONT, fontSize: 14, fontWeight: 800, color: "#64748b", textTransform: "uppercase", letterSpacing: 1 }}>Club</div>
-                          {shown[0].seasons.map((x, i) => <div key={i} style={{ fontFamily: CXI_FONT, fontSize: 14, fontWeight: 700, color: "#94a3b8", textAlign: "center", lineHeight: 1.1 }}>{typeof x.team === "string" ? x.team : ""}</div>)}
+                          {shown[0].seasons.map((x, i) => (
+                            <div key={i} style={{ fontFamily: CXI_FONT, fontSize: 14, fontWeight: 700, color: "#94a3b8", textAlign: "center", lineHeight: 1.1 }}>
+                              {x.teamLogo && <img src={x.teamLogo} alt="" crossOrigin="anonymous" style={{ width: 24, height: 24, objectFit: "contain", display: "block", margin: "0 auto 3px" }} />}
+                              {typeof x.team === "string" ? x.team : ""}
+                            </div>
+                          ))}
                         </div>
                       )}
                     </div>
