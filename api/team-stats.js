@@ -1007,6 +1007,74 @@ export default async function handler(req, res) {
     }
   }
 
+  // ── Team trajectory: one team's domestic league record, last N seasons ──
+  // /api/team-stats?mode=teamtrajectory&teamId=33&years=5
+  // Per season: league, position, points, W/D/L, goals, clean sheets.
+  // 3 API calls per season (leagues, teams/statistics, standings), run in parallel across seasons.
+  if (mode === "teamtrajectory") {
+    if (!teamId) return res.status(400).json({ error: "teamId required" });
+    const hdr = { "x-apisports-key": apiKey };
+    const getJson = async path => {
+      const r = await fetch(`https://v3.football.api-sports.io/${path}`, { headers: hdr });
+      if (!r.ok) throw new Error(`API-Football ${r.status}`);
+      const d = await r.json();
+      return d.response || [];
+    };
+    try {
+      const years = Math.min(Math.max(parseInt(req.query.years, 10) || 5, 1), 6);
+      const now = new Date();
+      const currentSeason = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
+      const seasons = Array.from({ length: years }, (_, i) => currentSeason - (years - 1 - i));
+      let team = null;
+      const rows = await Promise.all(seasons.map(async season => {
+        const label = `${season}-${String(season + 1).slice(-2)}`;
+        const blank = { season, label, available: false };
+        try {
+          // The team's domestic league that season (type "League"; cups and European ties are skipped).
+          const lgs = await getJson(`leagues?team=${teamId}&season=${season}`);
+          const dom = lgs.filter(x => x.league?.type === "League");
+          if (!dom.length) return blank;
+          // If a team is in more than one league table, take the one that is not a continental competition.
+          const pick = dom.find(x => !/champions|europa|conference|libertadores|sudamericana|afc|caf/i.test(x.league?.name || "")) || dom[0];
+          const lid = pick.league.id;
+          const [stRes, tabRes] = await Promise.allSettled([
+            fetch(`https://v3.football.api-sports.io/teams/statistics?league=${lid}&season=${season}&team=${teamId}`, { headers: hdr }).then(r => r.json()),
+            getJson(`standings?league=${lid}&season=${season}&team=${teamId}`),
+          ]);
+          const s = stRes.status === "fulfilled" ? stRes.value.response : null;
+          const played = s?.fixtures?.played?.total || 0;
+          if (!s || played === 0) return blank;
+          if (!team && s.team) team = { id: s.team.id, name: s.team.name, logo: s.team.logo };
+          let position = null;
+          if (tabRes.status === "fulfilled") {
+            const flat = (tabRes.value[0]?.league?.standings || []).flat();
+            position = flat.find(row => String(row.team?.id) === String(teamId))?.rank ?? null;
+          }
+          const w = s.fixtures?.wins?.total || 0, d = s.fixtures?.draws?.total || 0, l = s.fixtures?.loses?.total || 0;
+          const gf = s.goals?.for?.total?.total ?? null, ga = s.goals?.against?.total?.total ?? null;
+          const pts = w * 3 + d;
+          return {
+            season, label, available: true,
+            league: pick.league.name, leagueId: lid, country: pick.country?.name || null,
+            position, played, wins: w, draws: d, losses: l, points: pts,
+            ppg: Math.round((pts / played) * 100) / 100,
+            goalsFor: gf, goalsAgainst: ga,
+            goalDiff: gf !== null && ga !== null ? gf - ga : null,
+            gfpg: gf !== null ? Math.round((gf / played) * 100) / 100 : null,
+            gapg: ga !== null ? Math.round((ga / played) * 100) / 100 : null,
+            cleanSheets: s.clean_sheet?.total ?? null,
+            failedToScore: s.failed_to_score?.total ?? null,
+          };
+        } catch { return blank; }
+      }));
+      res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=3600");
+      return res.status(200).json({ team, seasons: rows });
+    } catch (err) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(502).json({ error: err.message });
+    }
+  }
+
   // ── Default: team season statistics ──
   if (!teamId) return res.status(400).json({ error: "teamId required" });
 
