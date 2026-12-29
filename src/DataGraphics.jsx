@@ -14481,6 +14481,239 @@ function PlayerTrajectoryGraphic() {
 }
 
 
+// ─── TEAM TRAJECTORY (one team, last 5 league seasons; compare up to 3) ─────
+const TEAMTRAJ_ROWS = [
+  ["League position", "position", true], ["Points", "points"], ["Points per game", "ppg"],
+  ["Goals scored", "goalsFor"], ["Goals per game", "gfpg"],
+  ["Conceded", "goalsAgainst", true], ["Conceded per game", "gapg", true],
+  ["Clean sheets", "cleanSheets"], ["Goal difference", "goalDiff"],
+];
+const TEAMTRAJ_METRICS = [
+  { v: "points", label: "📊 Points" }, { v: "ppg", label: "⚡ Points per game" }, { v: "goalsFor", label: "⚽ Goals scored" },
+  { v: "goalsAgainst", label: "🛡️ Goals conceded" }, { v: "cleanSheets", label: "🧤 Clean sheets" },
+];
+
+function TeamTrajectoryGraphic() {
+  const cardRef = useRef(null);
+  const emptySlot = () => ({ search: "", suggestions: [], searching: false, team: null, seasons: null, loading: false });
+  const [slots, setSlots] = useState([emptySlot(), emptySlot(), emptySlot()]);
+  const [activeSlots, setActiveSlots] = useState(1);
+  const [metric, setMetric] = useState("points");
+  const [downloading, setDownloading] = useState(false);
+  const updateSlot = (i, patch) => setSlots(prev => prev.map((s, k) => (k === i ? { ...s, ...patch } : s)));
+
+  const searchTeam = async (i, q) => {
+    updateSlot(i, { search: q });
+    if (q.length < 3) { updateSlot(i, { suggestions: [] }); return; }
+    updateSlot(i, { searching: true });
+    try {
+      const r = await fetch(`/api/team-stats?mode=teamsearch&query=${encodeURIComponent(q)}`);
+      const d = await r.json();
+      updateSlot(i, { suggestions: d.teams || [] });
+    } catch {}
+    updateSlot(i, { searching: false });
+  };
+
+  const selectTeam = async (i, t) => {
+    updateSlot(i, { team: t, suggestions: [], search: t.name, seasons: null, loading: true });
+    try {
+      const r = await fetch(`/api/team-stats?mode=teamtrajectory&teamId=${t.id}&years=5`);
+      const d = await r.json();
+      updateSlot(i, { seasons: d.seasons || [], team: { ...t, logo: d.team?.logo || t.logo, name: d.team?.name || t.name }, loading: false });
+    } catch {
+      updateSlot(i, { seasons: [], loading: false });
+    }
+  };
+
+  const download = async (transparent = false) => {
+    setDownloading(true);
+    try {
+      const names = slots.slice(0, activeSlots).filter(s => s.team).map(s => s.team.name).join("-");
+      await downloadCardImage(cardRef.current, `deep433-team-trajectory-${names || "teams"}.png`, undefined, transparent);
+    } catch { alert("Download failed"); }
+    setDownloading(false);
+  };
+
+  const loaded = slots.slice(0, activeSlots).filter(s => s.team && s.seasons);
+  // Drop seasons before the earliest one any shown team has data for.
+  const startIdx = () => {
+    if (!loaded.length) return 0;
+    return Math.min(...loaded.map(sl => { const k = sl.seasons.findIndex(x => x.available); return k < 0 ? 0 : k; }));
+  };
+  const vs = (sl) => (sl.seasons || []).slice(startIdx());
+  const cols = ["#4ade80", "#a855f7", "#f59e0b"];
+  const shortName = (n) => String(n || "").replace("Manchester", "Man").replace("United", "Utd").replace("Wanderers", "Wand.").replace("Hotspur", "").trim();
+  const fmtVal = (k, v) => (v === null || v === undefined ? "—" : (k === "ppg" || k === "gfpg" || k === "gapg") ? Number(v).toFixed(2) : k === "goalDiff" && v > 0 ? `+${v}` : v);
+
+  const renderChart = () => {
+    if (!loaded.length) return null;
+    const labels = vs(loaded[0]).map(s => s.label);
+    const isDec = metric === "ppg";
+    const val = (s) => (s && s.available && typeof s[metric] === "number" ? s[metric] : null);
+    const maxV = Math.max(...loaded.flatMap(p => vs(p).map(s => val(s) || 0)), 1);
+    const axisMax = isDec ? Math.ceil(maxV * 2) / 2 : Math.max(Math.ceil(maxV / 10) * 10, 10);
+    const chartW = 360, chartH = 190, padL = 26, padR = 10, padT = 18, padB = 24;
+    const plotW = chartW - padL - padR, plotH = chartH - padT - padB;
+    const groupW = plotW / labels.length;
+    const barW = Math.min(15, (groupW * 0.78 - 6) / loaded.length);
+    const barGap = 3;
+    const step = isDec ? 0.5 : axisMax <= 30 ? 10 : axisMax <= 60 ? 20 : 30;
+    const grid = []; for (let v = 0; v <= axisMax + 1e-9; v += step) grid.push(v);
+    return (
+      <svg viewBox={`0 0 ${chartW} ${chartH}`} xmlns="http://www.w3.org/2000/svg" style={{ display: "block", width: "100%" }}>
+        {grid.map((v, gi) => { const y = padT + plotH - (v / axisMax) * plotH; return (
+          <g key={gi}><line x1={padL} y1={y} x2={chartW - padR} y2={y} stroke="#1e1e30" strokeWidth="1" /><text x={padL - 4} y={y + 3} fill="#7a8599" fontSize="8" fontWeight="600" textAnchor="end">{v}</text></g>
+        ); })}
+        {labels.map((label, si) => {
+          const cx = padL + si * groupW + groupW / 2;
+          const total = loaded.length * barW + (loaded.length - 1) * barGap;
+          return (
+            <g key={si}>
+              {loaded.map((p, pi) => {
+                const v = val(vs(p)[si]);
+                if (v === null) return null;
+                const h = Math.max((v / axisMax) * plotH, 2), x = cx - total / 2 + pi * (barW + barGap), y = padT + plotH - h;
+                return <g key={pi}><rect x={x} y={y} width={barW} height={h} fill={cols[pi]} rx="2" /><text x={x + barW / 2} y={y - 4} fill={cols[pi]} fontSize="10" fontWeight="900" textAnchor="middle">{isDec ? v.toFixed(1) : v}</text></g>;
+              })}
+              <text x={cx} y={padT + plotH + 13} fill="#e2e8f0" fontSize="9.5" fontWeight="700" textAnchor="middle">{label}</text>
+            </g>
+          );
+        })}
+      </svg>
+    );
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ fontSize: 11, color: "#e2e8f0" }}>One team's league record across the last 5 seasons, or compare up to 3 teams. Each season uses the league the team played in that year, so promotions and relegations show up.</div>
+
+      {slots.slice(0, activeSlots).map((slot, i) => (
+        <div key={i} style={{ border: "1px solid #2a2a3a", borderRadius: 8, padding: 10 }}>
+          <div style={{ fontSize: 10, color: cols[i], fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>Team {i + 1}{i > 0 ? " (optional)" : ""}</div>
+          <div style={{ position: "relative" }}>
+            <input value={slot.search} onChange={e => searchTeam(i, e.target.value)} placeholder="Search team..."
+              style={{ width: "100%", background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontSize: 13, padding: "9px 12px", outline: "none", fontFamily: "inherit" }} />
+            {slot.suggestions.length > 0 && (
+              <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 20, background: "#13131f", border: "1px solid #2a2a3a", borderRadius: 8, marginTop: 4, maxHeight: 160, overflowY: "auto" }}>
+                {slot.suggestions.map(t => (
+                  <div key={t.id} onClick={() => selectTeam(i, t)} style={{ padding: "8px 12px", cursor: "pointer", fontSize: 13, color: "#f0f0f0", display: "flex", alignItems: "center", gap: 8 }}>
+                    {t.logo && <img src={t.logo} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />}{t.name}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {slot.loading && <div style={{ textAlign: "center", color: "#e2e8f0", fontSize: 12, marginTop: 6 }}>Loading 5 seasons of history...</div>}
+        </div>
+      ))}
+
+      {activeSlots < 3 && (
+        <button onClick={() => setActiveSlots(activeSlots + 1)} style={{ background: "none", border: "1px dashed #4ade80", borderRadius: 8, color: "#4ade80", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, padding: "8px" }}>
+          + Add Another Team ({activeSlots}/3)
+        </button>
+      )}
+
+      {loaded.length > 1 && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {TEAMTRAJ_METRICS.map(t => (
+            <button key={t.v} onClick={() => setMetric(t.v)} style={{ background: metric === t.v ? "#4ade8022" : "none", border: `1px solid ${metric === t.v ? "#4ade80" : "#2a2a3a"}`, borderRadius: 8, color: metric === t.v ? "#4ade80" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "7px 12px" }}>{t.label}</button>
+          ))}
+        </div>
+      )}
+
+      {loaded.length > 0 && (
+        <>
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
+            {(() => {
+              const single = loaded.length === 1;
+              const main = loaded[0];
+              const seasonsShown = vs(main);
+              const nSeasons = Math.max(1, ...loaded.map(sl => vs(sl).length));
+              const seasonsWord = `Last ${nSeasons} season${nSeasons === 1 ? "" : "s"}`;
+              const metricLabel = (TEAMTRAJ_METRICS.find(t => t.v === metric) || {}).label || "";
+              const GRID = `112px repeat(${Math.max(nSeasons, 1)}, minmax(0, 1fr))`;
+              return (
+                <div style={{ padding: "54px 14px 8px" }}>
+                  <div style={{ display: "flex", justifyContent: "center", gap: 14, marginBottom: 6 }}>
+                    {loaded.map((sl, i) => {
+                      const size = loaded.length === 1 ? 112 : loaded.length === 2 ? 96 : 80;
+                      return (
+                        <div key={i} style={{ width: size, height: size, borderRadius: "50%", background: "#ffffff", border: `4px solid ${single ? "#fbbf24" : cols[i]}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxSizing: "border-box" }}>
+                          {sl.team.logo && <img src={sl.team.logo} alt="" crossOrigin="anonymous" style={{ width: size * 0.62, height: size * 0.62, objectFit: "contain" }} />}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div style={{ textAlign: "center" }}>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 48, fontWeight: 900, letterSpacing: 3, textTransform: "uppercase", color: "#ffffff", lineHeight: 1.05, whiteSpace: "nowrap" }}>{single ? `${shortName(main.team.name)} · ${seasonsWord}` : loaded.map(s => shortName(s.team.name)).join(" vs ")}</div>
+                    <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#fbbf24", marginTop: 2 }}>{single ? "Trajectory" : `Trajectory · ${seasonsWord}`}</div>
+                  </div>
+                  {!single && (
+                    <>
+                      <div style={{ display: "flex", justifyContent: "center", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
+                        {loaded.map((s, i) => <span key={i} style={{ fontFamily: CXI_FONT, fontSize: 17, fontWeight: 800, letterSpacing: 1, color: cols[i] }}>● {shortName(s.team.name)}</span>)}
+                      </div>
+                      <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "12px 8px 6px", marginTop: 12 }}>
+                        <div style={{ fontFamily: CXI_FONT, fontSize: 15, fontWeight: 800, letterSpacing: 2, color: "#94a3b8", textTransform: "uppercase", textAlign: "center", marginBottom: 4 }}>{metricLabel.replace(/^\S+\s/, "")}</div>
+                        {renderChart()}
+                      </div>
+                    </>
+                  )}
+                  {single && (
+                    <div style={{ background: "#141a2b", border: "1px solid #2a3552", borderRadius: 14, padding: "8px 8px 6px", marginTop: 10 }}>
+                      <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 4, padding: "0 6px 4px", fontFamily: CXI_FONT, fontSize: 13, fontWeight: 900, color: "#ffffff", textTransform: "uppercase" }}>
+                        <div />
+                        {seasonsShown.map((x, i) => <div key={i} style={{ textAlign: "center", whiteSpace: "nowrap" }}>{x.label}</div>)}
+                      </div>
+                      {TEAMTRAJ_ROWS.map(([label, key, lowBest], ri) => {
+                        const vals = seasonsShown.map(x => (x.available && typeof x[key] === "number" ? x[key] : null));
+                        const present = vals.filter(v => v !== null);
+                        const best = present.length ? (lowBest ? Math.min(...present) : Math.max(...present)) : null;
+                        const floor = key === "goalDiff" ? Math.min(0, ...present) : 0;
+                        return (
+                          <div key={key} style={{ display: "grid", gridTemplateColumns: GRID, gap: 4, alignItems: "center", padding: "3px 6px", borderRadius: 8, background: ri % 2 === 0 ? "rgba(255,255,255,0.045)" : "transparent" }}>
+                            <div style={{ fontFamily: CXI_FONT, fontSize: 16, fontWeight: 800, color: "#cbd5e1", whiteSpace: "nowrap" }}>{label}</div>
+                            {seasonsShown.map((x, i) => {
+                              const v = vals[i];
+                              const pct = v === null || best === null ? 0 : lowBest ? (v > 0 && best > 0 ? Math.max((best / v) * 100, 6) : 100) : best - floor <= 0 ? 0 : Math.max(((v - floor) / (best - floor)) * 100, 6);
+                              const isBest = v !== null && v === best && present.length > 1;
+                              return (
+                                <div key={i} style={{ textAlign: "center" }}>
+                                  <div style={{ fontFamily: CXI_FONT, fontSize: 22, fontWeight: 900, lineHeight: 1.05, color: isBest ? "#fbbf24" : v === null ? "#475569" : "#ffffff" }}>{fmtVal(key, v)}</div>
+                                  <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.08)", margin: "2px 6px 0", overflow: "hidden" }}>
+                                    <div data-keep-color="1" style={{ width: `${pct}%`, height: "100%", background: isBest ? "#fbbf24" : "#a855f7", borderRadius: 2 }} />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                      <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 4, padding: "6px 6px 2px", borderTop: "1px solid #23232f", marginTop: 4 }}>
+                        <div style={{ fontFamily: CXI_FONT, fontSize: 16, fontWeight: 900, color: "#cbd5e1", textTransform: "uppercase", letterSpacing: 1 }}>League</div>
+                        {seasonsShown.map((x, i) => (
+                          <div key={i} style={{ fontFamily: CXI_FONT, minWidth: 0, fontSize: 12, fontWeight: 800, color: "#ffffff", textAlign: "center", lineHeight: 1.1, overflowWrap: "anywhere" }}>{x.available ? x.league : "—"}</div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </GraphicCard>
+          <button onClick={() => download(false)} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 800, padding: "12px", width: "100%" }}>
+            {downloading ? "Generating..." : "⬇ Download PNG"}
+          </button>
+          <button onClick={() => download(true)} disabled={downloading} style={{ background: "none", border: "1px dashed #666", borderRadius: 8, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, padding: "9px", width: "100%", marginTop: 6 }}>
+            {downloading ? "Generating..." : "⬇ Download Transparent PNG"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+
 // ─── PASTE STATS (parse raw tabular data into a visual card) ────────────────
 function PasteStatsGraphic() {
   const cardRef = useRef(null);
@@ -16196,7 +16429,7 @@ const LAB_META = {
   teamnews: ["Team News", "list", "matches"], predictedlineup: ["Predicted XI", "list", "matches"], halftime: ["Halftime", "clock", "matches"],
   timing: ["Goal Timing", "clock", "matches"], fixtureresults: ["Fixtures", "calendar", "matches"], watchalong: ["Listen Along", "mic", "matches"],
   beyondscoresheet: ["Beyond Scoresheet", "target", "matches"], recap: ["Recap", "list", "matches"], bracket: ["Bracket", "trophy", "matches"],
-  h2h: ["Player H2H", "swords", "players"], combinedxi: ["Combined XI", "star", "matches"], startingxi: ["Starting XI", "list", "matches"], leaguexi: ["League XI", "star", "players"], europexi: ["Europe XI", "star", "players"], worldxi: ["World XI", "star", "players"], formcard: ["Form Card", "chart", "matches"], player: ["Ratings", "star", "players"], playertrajectory: ["Trajectory", "chart", "players"],
+  h2h: ["Player H2H", "swords", "players"], combinedxi: ["Combined XI", "star", "matches"], startingxi: ["Starting XI", "list", "matches"], leaguexi: ["League XI", "star", "players"], europexi: ["Europe XI", "star", "players"], worldxi: ["World XI", "star", "players"], formcard: ["Form Card", "chart", "matches"], player: ["Ratings", "star", "players"], playertrajectory: ["Trajectory", "chart", "players"], teamtrajectory: ["Team Trajectory", "chart", "teams"],
   glove: ["Golden Glove", "shield", "players"], gameweekrating: ["GW Rating", "star", "players"], valuation: ["Valuation", "target", "players"],
   transfer: ["Transfer Fit", "swap", "players"], transferalert: ["Transfer Alerts", "swap", "players"], euroassists: ["Europe Players", "target", "players"],
   teamofweek: ["Team of Week", "star", "players"], percentileradar: ["Percentile Radar", "target", "players"], positionradar: ["Position Radar", "target", "players"],
@@ -16332,6 +16565,7 @@ export default function DataGraphics({ history = [], supabase }) {
     { id: "predictedlineup", label: "📋 Predicted Lineup" },
     { id: "teamofweek", label: "⭐ Team of the Week" },
     { id: "playertrajectory", label: "📈 Player Trajectory" },
+    { id: "teamtrajectory", label: "📈 Team Trajectory" },
     { id: "pastestats", label: "📋 Paste Stats" },
     { id: "advancedstats", label: "🎯 Passing / GK / Defending" },
     { id: "percentileradar", label: "🕸️ Percentile Radar" },
@@ -16416,6 +16650,7 @@ export default function DataGraphics({ history = [], supabase }) {
       {activeSection === "predictedlineup" && <PredictedLineupGraphic />}
       {activeSection === "teamofweek" && <TeamOfWeekGraphic />}
       {activeSection === "playertrajectory" && <PlayerTrajectoryGraphic />}
+      {activeSection === "teamtrajectory" && <TeamTrajectoryGraphic />}
       {activeSection === "pastestats" && <PasteStatsGraphic />}
       {activeSection === "advancedstats" && <AdvancedStatsParserGraphic />}
       {activeSection === "percentileradar" && <PercentileRadarGraphic />}
