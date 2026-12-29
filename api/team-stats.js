@@ -1037,19 +1037,29 @@ export default async function handler(req, res) {
           // If a team is in more than one league table, take the one that is not a continental competition.
           const pick = dom.find(x => !/champions|europa|conference|libertadores|sudamericana|afc|caf/i.test(x.league?.name || "")) || dom[0];
           const lid = pick.league.id;
-          const [stRes, tabRes] = await Promise.allSettled([
+          // Position comes from the full league table (more reliable than the team filter for older seasons).
+          // A burst of calls can hit the rate limit and come back empty, so an empty answer is retried once.
+          const rankOf = async () => {
+            for (let attempt = 0; attempt < 3; attempt++) {
+              try {
+                const t = await getJson(`standings?league=${lid}&season=${season}`);
+                const flat = (t[0]?.league?.standings || []).flat();
+                const row = flat.find(x => String(x.team?.id) === String(teamId));
+                if (row?.rank) return row.rank;
+              } catch {}
+              await new Promise(r => setTimeout(r, 600 * (attempt + 1)));
+            }
+            return null;
+          };
+          const [stRes, rankRes] = await Promise.allSettled([
             fetch(`https://v3.football.api-sports.io/teams/statistics?league=${lid}&season=${season}&team=${teamId}`, { headers: hdr }).then(r => r.json()),
-            getJson(`standings?league=${lid}&season=${season}&team=${teamId}`),
+            rankOf(),
           ]);
           const s = stRes.status === "fulfilled" ? stRes.value.response : null;
           const played = s?.fixtures?.played?.total || 0;
           if (!s || played === 0) return blank;
           if (!team && s.team) team = { id: s.team.id, name: s.team.name, logo: s.team.logo };
-          let position = null;
-          if (tabRes.status === "fulfilled") {
-            const flat = (tabRes.value[0]?.league?.standings || []).flat();
-            position = flat.find(row => String(row.team?.id) === String(teamId))?.rank ?? null;
-          }
+          const position = rankRes.status === "fulfilled" ? rankRes.value : null;
           const w = s.fixtures?.wins?.total || 0, d = s.fixtures?.draws?.total || 0, l = s.fixtures?.loses?.total || 0;
           const gf = s.goals?.for?.total?.total ?? null, ga = s.goals?.against?.total?.total ?? null;
           const pts = w * 3 + d;
