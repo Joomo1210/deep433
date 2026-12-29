@@ -14517,7 +14517,7 @@ function TeamTrajectoryGraphic() {
   const selectTeam = async (i, t) => {
     updateSlot(i, { team: t, suggestions: [], search: t.name, seasons: null, loading: true });
     try {
-      const r = await fetch(`/api/team-stats?mode=teamtrajectory&teamId=${t.id}&years=5`);
+      const r = await fetch(`/api/team-stats?mode=teamtrajectory&teamId=${t.id}&years=6`);
       const d = await r.json();
       updateSlot(i, { seasons: d.seasons || [], team: { ...t, logo: d.team?.logo || t.logo, name: d.team?.name || t.name }, loading: false });
     } catch {
@@ -14535,12 +14535,18 @@ function TeamTrajectoryGraphic() {
   };
 
   const loaded = slots.slice(0, activeSlots).filter(s => s.team && s.seasons);
-  // Drop seasons before the earliest one any shown team has data for.
-  const startIdx = () => {
-    if (!loaded.length) return 0;
-    return Math.min(...loaded.map(sl => { const k = sl.seasons.findIndex(x => x.available); return k < 0 ? 0 : k; }));
+  // Show only seasons that have data: drop empty seasons at the start (short history) and at the end (a season with no
+  // matches yet), then keep the latest 5. Every team uses the same range so the columns line up.
+  const range = () => {
+    if (!loaded.length) return [0, 0];
+    const lastOf = sl => { for (let k = sl.seasons.length - 1; k >= 0; k--) if (sl.seasons[k].available) return k; return -1; };
+    const firstOf = sl => { const k = sl.seasons.findIndex(x => x.available); return k < 0 ? 0 : k; };
+    const end = Math.max(...loaded.map(lastOf));
+    if (end < 0) return [0, 0];
+    const start = Math.max(Math.min(...loaded.map(firstOf)), end - 4);
+    return [start, end + 1];
   };
-  const vs = (sl) => (sl.seasons || []).slice(startIdx());
+  const vs = (sl) => { const [a, b] = range(); return (sl.seasons || []).slice(a, b); };
   const cols = ["#4ade80", "#a855f7", "#f59e0b"];
   const shortName = (n) => String(n || "").replace("Manchester", "Man").replace("United", "Utd").replace("Wanderers", "Wand.").replace("Hotspur", "").trim();
   const fmtVal = (k, v) => (v === null || v === undefined ? "—" : (k === "ppg" || k === "gfpg" || k === "gapg") ? Number(v).toFixed(2) : k === "goalDiff" && v > 0 ? `+${v}` : v);
