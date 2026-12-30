@@ -1037,15 +1037,40 @@ export default async function handler(req, res) {
           // If a team is in more than one league table, take the one that is not a continental competition.
           const pick = dom.find(x => !/champions|europa|conference|libertadores|sudamericana|afc|caf/i.test(x.league?.name || "")) || dom[0];
           const lid = pick.league.id;
-          // Position comes from the full league table (more reliable than the team filter for older seasons).
-          // A burst of calls can hit the rate limit and come back empty, so an empty answer is retried once.
-          const rankOf = async () => {
+          // Position comes from the full league table. Split leagues (e.g. the Scottish Premiership after 33 games)
+          // return several tables: Regular Season, then a Championship Group and a Relegation Group. The table is never
+          // read as standings[0]. Instead the FINAL tables are the groups where games played is highest; the team's
+          // final position is its rank there (with the rank offset when a group restarts at 1), and its Regular Season
+          // rank is kept separately so the card can show it only when it differs.
+          // An empty answer (rate limit) is retried.
+          const tableInfo = async () => {
             for (let attempt = 0; attempt < 3; attempt++) {
               try {
                 const t = await getJson(`standings?league=${lid}&season=${season}`);
-                const flat = (t[0]?.league?.standings || []).flat();
-                const row = flat.find(x => String(x.team?.id) === String(teamId));
-                if (row?.rank) return row.rank;
+                const groups = (t[0]?.league?.standings || []).filter(g => Array.isArray(g) && g.length);
+                if (!groups.length) throw new Error("empty");
+                const maxPlayed = Math.max(...groups.flat().map(r => r.all?.played || 0));
+                const finalGroups = groups.filter(g => g.some(r => (r.all?.played || 0) === maxPlayed));
+                const mine = String(teamId);
+                let position = null, offset = 0, ownGroup = null;
+                for (const g of finalGroups) {
+                  const row = g.find(r => String(r.team?.id) === mine);
+                  if (row) { ownGroup = g; position = (row.rank > offset ? row.rank - offset : row.rank) + offset; break; }
+                  offset += g.length;
+                }
+                if (position === null) throw new Error("team not in final table");
+                // Regular season: a table where the team appears with fewer games played than the final one.
+                let regularPosition = null;
+                for (const g of groups) {
+                  if (finalGroups.includes(g)) continue;
+                  const row = g.find(r => String(r.team?.id) === mine);
+                  if (row) { regularPosition = row.rank; break; }
+                }
+                // Gap to first: the best points total across the final tables minus this team's points.
+                const finalRows = finalGroups.flat();
+                const leaderPoints = Math.max(...finalRows.map(r => r.points || 0));
+                const myRow = ownGroup.find(r => String(r.team?.id) === mine);
+                return { position, regularPosition: regularPosition !== position ? regularPosition : null, gapToFirst: Math.max(leaderPoints - (myRow?.points || 0), 0), split: finalGroups.length > 1 || groups.length > 1 };
               } catch {}
               await new Promise(r => setTimeout(r, 600 * (attempt + 1)));
             }
@@ -1053,20 +1078,21 @@ export default async function handler(req, res) {
           };
           const [stRes, rankRes] = await Promise.allSettled([
             fetch(`https://v3.football.api-sports.io/teams/statistics?league=${lid}&season=${season}&team=${teamId}`, { headers: hdr }).then(r => r.json()),
-            rankOf(),
+            tableInfo(),
           ]);
           const s = stRes.status === "fulfilled" ? stRes.value.response : null;
           const played = s?.fixtures?.played?.total || 0;
           if (!s || played === 0) return blank;
           if (!team && s.team) team = { id: s.team.id, name: s.team.name, logo: s.team.logo };
-          const position = rankRes.status === "fulfilled" ? rankRes.value : null;
+          const info = rankRes.status === "fulfilled" ? rankRes.value : null;
+          const position = info ? info.position : null;
           const w = s.fixtures?.wins?.total || 0, d = s.fixtures?.draws?.total || 0, l = s.fixtures?.loses?.total || 0;
           const gf = s.goals?.for?.total?.total ?? null, ga = s.goals?.against?.total?.total ?? null;
           const pts = w * 3 + d;
           return {
             season, label, available: true,
             league: pick.league.name, leagueId: lid, country: pick.country?.name || null,
-            position, played, wins: w, draws: d, losses: l, points: pts,
+            position, regularPosition: info ? info.regularPosition : null, gapToFirst: info ? info.gapToFirst : null, splitLeague: info ? info.split : false, played, wins: w, draws: d, losses: l, points: pts,
             ppg: Math.round((pts / played) * 100) / 100,
             goalsFor: gf, goalsAgainst: ga,
             goalDiff: gf !== null && ga !== null ? gf - ga : null,
