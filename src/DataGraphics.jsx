@@ -14483,7 +14483,7 @@ function PlayerTrajectoryGraphic() {
 
 // ─── TEAM TRAJECTORY (one team, last 5 league seasons; compare up to 3) ─────
 const TEAMTRAJ_ROWS = [
-  ["League position", "position", true], ["Points", "points"], ["Points per game", "ppg"],
+  ["League position", "position", true], ["Regular season", "regularPosition", true], ["Gap to 1st", "gapToFirst", true], ["Points", "points"], ["Points per game", "ppg"],
   ["Goals scored", "goalsFor"], ["Goals per game", "gfpg"],
   ["Conceded", "goalsAgainst", true], ["Conceded per game", "gapg", true],
   ["Clean sheets", "cleanSheets"], ["Goal difference", "goalDiff"],
@@ -14548,7 +14548,12 @@ function TeamTrajectoryGraphic() {
   };
   const vs = (sl) => { const [a, b] = range(); return (sl.seasons || []).slice(a, b); };
   const cols = ["#4ade80", "#a855f7", "#f59e0b"];
-  const shortName = (n) => String(n || "").replace("Manchester", "Man").replace("United", "Utd").replace("Wanderers", "Wand.").replace("Hotspur", "").trim();
+  const shortName = (n) => {
+    const map = { "Heart Of Midlothian": "Hearts", "Heart of Midlothian": "Hearts", "Wolverhampton Wanderers": "Wolves", "Brighton & Hove Albion": "Brighton", "Newcastle United": "Newcastle", "Tottenham Hotspur": "Tottenham", "West Ham United": "West Ham", "Nottingham Forest": "Forest", "Borussia Monchengladbach": "Gladbach", "Bayer Leverkusen": "Leverkusen" };
+    const raw = String(n || "").trim();
+    if (map[raw]) return map[raw];
+    return raw.replace("Manchester", "Man").replace("United", "Utd").replace("Wanderers", "Wand.").replace("Hotspur", "").trim();
+  };
   const fmtVal = (k, v) => (v === null || v === undefined ? "—" : (k === "ppg" || k === "gfpg" || k === "gapg") ? Number(v).toFixed(2) : k === "goalDiff" && v > 0 ? `+${v}` : v);
 
   const renderChart = () => {
@@ -14671,7 +14676,7 @@ function TeamTrajectoryGraphic() {
                         <div />
                         {seasonsShown.map((x, i) => <div key={i} style={{ textAlign: "center", whiteSpace: "nowrap" }}>{x.label}</div>)}
                       </div>
-                      {TEAMTRAJ_ROWS.map(([label, key, lowBest], ri) => {
+                      {TEAMTRAJ_ROWS.filter(r => r[1] !== "regularPosition" || seasonsShown.some(x => x.available && typeof x.regularPosition === "number")).map(([label, key, lowBest], ri) => {
                         const vals = seasonsShown.map(x => (x.available && typeof x[key] === "number" ? x[key] : null));
                         const present = vals.filter(v => v !== null);
                         const best = present.length ? (lowBest ? Math.min(...present) : Math.max(...present)) : null;
@@ -14698,7 +14703,7 @@ function TeamTrajectoryGraphic() {
                       <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 4, padding: "6px 6px 2px", borderTop: "1px solid #23232f", marginTop: 4 }}>
                         <div style={{ fontFamily: CXI_FONT, fontSize: 16, fontWeight: 900, color: "#cbd5e1", textTransform: "uppercase", letterSpacing: 1 }}>League</div>
                         {seasonsShown.map((x, i) => (
-                          <div key={i} style={{ fontFamily: CXI_FONT, minWidth: 0, fontSize: 12, fontWeight: 800, color: "#ffffff", textAlign: "center", lineHeight: 1.1, overflowWrap: "anywhere" }}>{x.available ? x.league : "—"}</div>
+                          <div key={i} style={{ fontFamily: CXI_FONT, minWidth: 0, fontSize: x.available && /[A-Za-z]{11,}/.test(x.league || "") ? 10 : 12, fontWeight: 800, color: "#ffffff", textAlign: "center", lineHeight: 1.1, overflowWrap: "normal", wordBreak: "normal" }}>{x.available ? x.league : "—"}</div>
                         ))}
                       </div>
                     </div>
