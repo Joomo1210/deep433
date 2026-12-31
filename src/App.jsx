@@ -56,7 +56,7 @@ const COUNTER_ROUND_START = new Date("2027-01-01T00:00:00Z"); // Season League s
 // set up, the weekly counter shows "not open yet". When the next round is ready, set
 // WEEKLY_ROUND_END to its end time and WEEKLY_ROUND_LABEL to e.g. "Round 4 ends Sunday 23:59".
 const WEEKLY_ROUND_END = new Date("2027-05-31T22:59:00Z"); // Sun 31 May 23:59 UK
-const WEEKLY_ROUND_LABEL = "Season League · January to May · clean slate from 1 January";
+const WEEKLY_ROUND_LABEL = "Season League · January to May";
 // Season League (the Weekly board, reused): one board from 1 Jan 2027 to 31 May 2027, everyone on zero, no cap on predictions.
 // Keep in step with BOARDS.weekly.startIso in DataGraphics.jsx and the trigger and compute_board in season_league_2027.sql.
 const SEASON_START_DATE = new Date("2027-01-01T00:00:00Z");
@@ -2369,7 +2369,7 @@ if (!session && !guestMode) {
             .pz-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
             .pz-eyebrow { display: flex; align-items: center; gap: 6px; min-width: 0; color: #F5C518; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
             .pz-link { flex: none; background: none; border: none; padding: 0; color: #2EE66B; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-            .pz-h { margin: 8px 0 0; color: #fff; font-size: 22px; font-weight: 800; line-height: 1.15; white-space: nowrap; }
+            .pz-h { margin: 8px 0 0; color: #fff; font-size: clamp(17px, 5.4vw, 22px); font-weight: 800; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
             .pz-h b { color: #F5C518; font-weight: 800; }
             .pz-sub { margin-top: 4px; color: #A9B4C0; font-size: 13px; }
             .pz-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
@@ -2455,10 +2455,10 @@ if (!session && !guestMode) {
         return (
           <div style={{ background: "#0d0d18", borderBottom: "1px solid #1a1a2e", padding: "10px 16px" }}>
             <div style={{ maxWidth: PAGE_MAX_WIDTH, margin: "0 auto" }}>
-              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-                <div style={{ fontSize: 22, fontWeight: 900, color: colour, letterSpacing: -0.3 }}>{made} predicted</div>
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#94a3b8" }}>
-                  No limit · every curated match counts
+              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ fontSize: "clamp(18px, 5.4vw, 22px)", fontWeight: 900, color: colour, letterSpacing: -0.3, whiteSpace: "nowrap" }}>{made} predicted</div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "#94a3b8", whiteSpace: "nowrap" }}>
+                  No limit
                 </div>
               </div>
               <div style={{ height: 0, background: "#1a1a2e", borderRadius: 3, marginTop: 0, overflow: "hidden" }}>
@@ -2613,7 +2613,7 @@ if (!session && !guestMode) {
               <div className="card step1">
                 {userRole !== "admin" && (
                   <div style={{ fontSize: 12, color: "#C9D1D9", background: "#2EE66B0d", border: "1px solid #2EE66B33", borderRadius: 10, padding: "9px 12px", marginBottom: 16 }}>
-                    🏅 Only Deep433 curated matches are open. There are two separate boards: 🏅 CURATED is the Season League (January to May, no limit on predictions), and 🇪🇺 CURATED · EURO is the Champions League and Europa League board (30 predictions across 2 weeks from Tue 13 Oct). They run side by side.
+                    🏅 Season League: only Deep433 curated matches are open, with no limit on predictions. Each match opens on match day (UK time) and closes at kick-off. If you can't see a match yet, it hasn't opened. Check back on match day.
                   </div>
                 )}
                 {userRole === "admin" && (<>
