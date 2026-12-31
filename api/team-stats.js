@@ -1073,6 +1073,7 @@ export default async function handler(req, res) {
       if (!round || !played.length) return res.status(200).json({ available: false, reason: "No finished round yet" });
 
       const entries = [];
+      const all = []; // every player who played, with the full stat line (Gameweek Stats card)
       let failed = 0;
       for (let i = 0; i < played.length; i += 5) {
         const batch = played.slice(i, i + 5);
@@ -1085,9 +1086,21 @@ export default async function handler(req, res) {
           const h = f.teams?.home?.name, a = f.teams?.away?.name, hg = f.goals?.home, ag = f.goals?.away;
           for (const t of teams) {
             for (const p of (t.players || [])) {
-              const gm = p.statistics?.[0]?.games || {};
+              const st = p.statistics?.[0] || {};
+              const gm = st.games || {};
               const rating = parseFloat(gm.rating);
               const minutes = gm.minutes || 0;
+              if (minutes > 0) {
+                all.push({
+                  id: p.player?.id, name: p.player?.name, photo: p.player?.photo,
+                  team: t.team?.name, teamLogo: t.team?.logo, position: gm.position, minutes, rating: isNaN(rating) ? null : rating,
+                  goals: st.goals?.total || 0, assists: st.goals?.assists || 0, saves: st.goals?.saves || 0, conceded: st.goals?.conceded || 0,
+                  shots: st.shots?.total || 0, shotsOn: st.shots?.on || 0, keyPasses: st.passes?.key || 0, passes: st.passes?.total || 0,
+                  tackles: st.tackles?.total || 0, interceptions: st.tackles?.interceptions || 0, blocks: st.tackles?.blocks || 0,
+                  duelsWon: st.duels?.won || 0, takeOns: st.dribbles?.success || 0, fouled: st.fouls?.drawn || 0, fouls: st.fouls?.committed || 0,
+                  yellow: st.cards?.yellow || 0, red: st.cards?.red || 0, penScored: st.penalty?.scored || 0, penSaved: st.penalty?.saved || 0,
+                });
+              }
               if (isNaN(rating) || minutes < 45) continue;
               entries.push({
                 id: p.player?.id, name: p.player?.name, photo: p.player?.photo,
@@ -1109,6 +1122,8 @@ export default async function handler(req, res) {
         available: true, round, label: m ? `Gameweek ${m[1]}` : String(round),
         matches: played.length, totalMatches: fixtures.length, failedMatches: failed,
         goalkeepers: top("G"), defenders: top("D"), midfielders: top("M"), attackers: top("F"),
+        players: all,
+        results: played.map(f => ({ home: f.teams?.home?.name, away: f.teams?.away?.name, homeLogo: f.teams?.home?.logo, awayLogo: f.teams?.away?.logo, hg: f.goals?.home, ag: f.goals?.away })),
       });
     } catch (err) {
       res.setHeader("Cache-Control", "no-store");
