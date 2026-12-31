@@ -60,6 +60,7 @@ const WEEKLY_ROUND_LABEL = "Season League · January to May";
 // Season League (the Weekly board, reused): one board from 1 Jan 2027 to 31 May 2027, everyone on zero, no cap on predictions.
 // Keep in step with BOARDS.weekly.startIso in DataGraphics.jsx and the trigger and compute_board in season_league_2027.sql.
 const SEASON_START_DATE = new Date("2027-01-01T00:00:00Z");
+const SEASON_PREDICTION_CAP = 100; // Season League: max curated predictions, January to May
 // Display only: text under the Euro counter.
 const EURO_ROUND_LABEL = "🇪🇺 Euro Cups board · 30 predictions across 2 weeks · starts Tue 13 Oct";
 const EURO_START_DATE = new Date("2026-10-12T00:00:00Z");
@@ -1909,8 +1910,11 @@ useEffect(() => {
         new Date(h.created_at) >= CONTEST_START_DATE &&
         curatedKeysForCap.has(`${(h.home_team || "").trim().toLowerCase()}|${(h.away_team || "").trim().toLowerCase()}`)
       ).length;
-      // Season League: no cap on predictions (the count above is kept for reference only).
-      void contestPredictionsCount;
+      // Season League: 100 predictions over January to May.
+      if (contestPredictionsCount >= SEASON_PREDICTION_CAP) {
+        setError(`You've reached the ${SEASON_PREDICTION_CAP} prediction limit for the Season League.`);
+        return;
+      }
     }
     const up = `${userHome}-${userAway}`;
     setUserPrediction(up);
@@ -2449,20 +2453,20 @@ if (!session && !guestMode) {
           new Date(h.created_at) >= COUNTER_ROUND_START &&
           curatedBadgeKeys.has(`${(h.home_team || "").trim().toLowerCase()}|${(h.away_team || "").trim().toLowerCase()}`)
         ).length;
-        const shown = Math.min(made, 30);
-        const left = Math.max(0, 30 - made);
+        const shown = Math.min(made, SEASON_PREDICTION_CAP);
+        const left = Math.max(0, SEASON_PREDICTION_CAP - made);
         const colour = left === 0 ? "#f87171" : left <= 5 ? "#fbbf24" : "#4ade80";
         return (
           <div style={{ background: "#0d0d18", borderBottom: "1px solid #1a1a2e", padding: "10px 16px" }}>
             <div style={{ maxWidth: PAGE_MAX_WIDTH, margin: "0 auto" }}>
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                <div style={{ fontSize: "clamp(18px, 5.4vw, 22px)", fontWeight: 900, color: colour, letterSpacing: -0.3, whiteSpace: "nowrap" }}>{made} predicted</div>
+                <div style={{ fontSize: "clamp(18px, 5.4vw, 22px)", fontWeight: 900, color: colour, letterSpacing: -0.3, whiteSpace: "nowrap" }}>{made} / {SEASON_PREDICTION_CAP} predicted</div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: "#94a3b8", whiteSpace: "nowrap" }}>
-                  No limit
+                  {left} left
                 </div>
               </div>
-              <div style={{ height: 0, background: "#1a1a2e", borderRadius: 3, marginTop: 0, overflow: "hidden" }}>
-                <div style={{ width: `${(shown / 30) * 100}%`, height: "100%", background: colour, borderRadius: 3, transition: "width .3s" }} />
+              <div style={{ height: 4, background: "#1a1a2e", borderRadius: 3, marginTop: 6, overflow: "hidden" }}>
+                <div style={{ width: `${(shown / SEASON_PREDICTION_CAP) * 100}%`, height: "100%", background: colour, borderRadius: 3, transition: "width .3s" }} />
               </div>
               {/* Display only: change this text when a new round starts. */}
               <div style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", marginTop: 5 }}>{WEEKLY_ROUND_LABEL}</div>
@@ -2613,7 +2617,7 @@ if (!session && !guestMode) {
               <div className="card step1">
                 {userRole !== "admin" && (
                   <div style={{ fontSize: 12, color: "#C9D1D9", background: "#2EE66B0d", border: "1px solid #2EE66B33", borderRadius: 10, padding: "9px 12px", marginBottom: 16 }}>
-                    🏅 Season League: only Deep433 curated matches are open, with no limit on predictions. Each match opens on match day (UK time) and closes at kick-off. If you can't see a match yet, it hasn't opened. Check back on match day.
+                    🏅 Season League: only Deep433 curated matches are open, with up to 100 predictions across the season. Each match opens on match day (UK time) and closes at kick-off. If you can't see a match yet, it hasn't opened. Check back on match day.
                   </div>
                 )}
                 {userRole === "admin" && (<>
@@ -3742,7 +3746,7 @@ if (!session && !guestMode) {
             Exact: 5pts · Outcome only: 3pts · O/U: +1pt
           </div>
           <div style={{ fontSize: 12, fontWeight: 800, color: "#fbbf24", marginBottom: 10 }}>
-            {contest === "monday" ? "🏆 Predict free · The leader after Monday night takes all 5K" : contest === "daily" ? "🏆 Predict free · 1st takes 7K · 2nd takes 3K · no limit on predictions" : "🏆 Predict free · Top 3 share up to £300 · January to May · no limit on predictions"}
+            {contest === "monday" ? "🏆 Predict free · The leader after Monday night takes all 5K" : contest === "daily" ? "🏆 Predict free · 1st takes 7K · 2nd takes 3K · no limit on predictions" : "🏆 Predict free · Top 3 share up to £300 · January to May · 100 predictions max"}
           </div>
           {userRole === "admin" && (
             <button
