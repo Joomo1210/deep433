@@ -564,6 +564,16 @@ export default async function handler(req, res) {
         if (clubOnly.length) statsArr = clubOnly;
       }
 
+      // League only (Player Trajectory "League only" switch): keep the domestic league and drop cups, European
+      // games, the Community Shield, play-offs and friendlies. If that leaves nothing, keep every competition.
+      if (req.query.leagueOnly === "true") {
+        const notLeague = /cup|champions|europa|conference|shield|super|trophy|friendl|play-?off|qualif|nations|copa|coupe|coppa|pokal|carabao|league one trophy|intercontinental|club world/i;
+        const leagueRows = statsArr.filter(st => !notLeague.test(String(st.league?.name || "")) || /^(premier league|la liga|serie a|bundesliga|ligue 1|eredivisie|primeira liga)$/i.test(String(st.league?.name || "")));
+        const strict = statsArr.filter(st => !/(^|\s)(cup|shield|trophy)(\s|$)|champions league|europa|conference league|super cup|friendl|play-?off|qualif/i.test(String(st.league?.name || "")));
+        const pick = strict.length ? strict : leagueRows;
+        if (pick.length) statsArr = pick;
+      }
+
       // Debug mode — see exactly what's being summed, per competition
       if (req.query.debug === "true") {
         return res.status(200).json({
@@ -1014,19 +1024,32 @@ export default async function handler(req, res) {
   if (mode === "teamtrajectory") {
     if (!teamId) return res.status(400).json({ error: "teamId required" });
     const hdr = { "x-apisports-key": apiKey };
-    const getJson = async path => {
-      const r = await fetch(`https://v3.football.api-sports.io/${path}`, { headers: hdr });
-      if (!r.ok) throw new Error(`API-Football ${r.status}`);
-      const d = await r.json();
-      return d.response || [];
+    // API-Football answers a rate-limited call with HTTP 200, an "errors" object and an empty response, so an empty
+    // answer with errors is treated as a failure and retried with a short wait, instead of being read as "no data".
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const getRaw = async path => {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const r = await fetch(`https://v3.football.api-sports.io/${path}`, { headers: hdr });
+          if (r.ok) {
+            const d = await r.json();
+            const errs = Array.isArray(d.errors) ? d.errors.length : Object.keys(d.errors || {}).length;
+            if (!errs) return d.response;
+          }
+        } catch {}
+        await sleep(500 * (attempt + 1));
+      }
+      throw new Error("API-Football unavailable");
     };
+    const getJson = async path => (await getRaw(path)) || [];
     try {
       const years = Math.min(Math.max(parseInt(req.query.years, 10) || 5, 1), 6);
       const now = new Date();
       const currentSeason = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
       const seasons = Array.from({ length: years }, (_, i) => currentSeason - (years - 1 - i));
       let team = null;
-      const rows = await Promise.all(seasons.map(async season => {
+      const rows = await Promise.all(seasons.map(async (season, idx) => {
+        await sleep(idx * 250); // stagger so the calls do not arrive in one burst
         const label = `${season}-${String(season + 1).slice(-2)}`;
         const blank = { season, label, available: false };
         try {
@@ -1077,7 +1100,7 @@ export default async function handler(req, res) {
             return null;
           };
           const [stRes, rankRes] = await Promise.allSettled([
-            fetch(`https://v3.football.api-sports.io/teams/statistics?league=${lid}&season=${season}&team=${teamId}`, { headers: hdr }).then(r => r.json()),
+            getRaw(`teams/statistics?league=${lid}&season=${season}&team=${teamId}`).then(response => ({ response })),
             tableInfo(),
           ]);
           const s = stRes.status === "fulfilled" ? stRes.value.response : null;
@@ -1103,7 +1126,9 @@ export default async function handler(req, res) {
           };
         } catch { return blank; }
       }));
-      res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=3600");
+      // A response with a failed (blank) season must not be cached for an hour, or the blank is served to everyone.
+      const complete = rows.slice(1).every(r => r.available); // the oldest of the 6 may be legitimately empty
+      res.setHeader("Cache-Control", complete ? "public, s-maxage=3600, stale-while-revalidate=3600" : "public, s-maxage=30");
       return res.status(200).json({ team, seasons: rows });
     } catch (err) {
       res.setHeader("Cache-Control", "no-store");
