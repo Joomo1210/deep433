@@ -14600,33 +14600,36 @@ function GameweekTopRatedGraphic() {
 
       {data && (
         <>
-          <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
-            <div style={{ padding: "40px 18px 18px" }}>
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={600}>
+            <div style={{ padding: "40px 16px 16px" }}>
               <div style={{ marginBottom: 2 }}>Top Rated by Position</div>
               <div style={{ marginBottom: 14 }}>{leagueLabel} · {data.label}</div>
-              {GW_GROUPS.map(g => {
-                const list = (data[g.key] || []).slice(0, perPos);
-                if (!list.length) return null;
-                return (
-                  <div key={g.key} style={{ marginBottom: 12 }}>
-                    <div style={{ fontSize: 13, fontWeight: 900, color: "#fbbf24", letterSpacing: 2, textTransform: "uppercase", margin: "0 2px 6px", fontFamily: "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif" }}>{list.length > 1 ? (g.plural || g.label) : (g.label.replace(/s$/, ""))}</div>
-                    {list.map((p, i) => (
-                      <div key={p.id || p.name} style={{ display: "flex", alignItems: "center", gap: 10, background: i === 0 ? "rgba(251,191,36,0.10)" : "rgba(255,255,255,0.04)", border: `1px solid ${i === 0 ? "rgba(251,191,36,0.45)" : "rgba(255,255,255,0.06)"}`, borderRadius: 12, padding: "6px 10px", marginBottom: 6 }}>
-                        <div style={{ position: "relative", width: 44, height: 44, flexShrink: 0 }}>
-                          <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 44, height: 44, borderRadius: "50%", objectFit: "cover", background: "#1a1a24", border: `2px solid ${i === 0 ? "#fbbf24" : "#2a2a3a"}` }} />
-                          {p.teamLogo && <img src={p.teamLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -4, bottom: -4, width: 20, height: 20, objectFit: "contain", background: "#0b0f1a", borderRadius: "50%", padding: 1 }} />}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                {GW_GROUPS.map(g => {
+                  const list = (data[g.key] || []).slice(0, perPos);
+                  const shortName = (n) => { const t = String(n || "").trim().split(/\s+/); return n && n.length > 15 && t.length > 1 ? `${t[0][0]}. ${t.slice(1).join(" ")}` : n; };
+                  return (
+                    <div key={g.key} style={{ background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 14, padding: "10px 10px 6px", minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 900, color: "#fbbf24", letterSpacing: 2, textTransform: "uppercase", margin: "0 2px 8px", fontFamily: "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif" }}>{list.length > 1 ? (g.plural || g.label) : g.label.replace(/s$/, "")}</div>
+                      {!list.length && <div style={{ fontSize: 12, color: "#94a3b8", padding: "6px 2px 10px" }}>No player with 45+ minutes</div>}
+                      {list.map((p, i) => (
+                        <div key={p.id || p.name} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 6px", marginBottom: 5, borderRadius: 10, background: i === 0 ? "rgba(251,191,36,0.12)" : "rgba(255,255,255,0.03)", border: `1px solid ${i === 0 ? "rgba(251,191,36,0.5)" : "rgba(255,255,255,0.05)"}` }}>
+                          <div style={{ position: "relative", width: 38, height: 38, flexShrink: 0 }}>
+                            <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover", background: "#1a1a24", border: `2px solid ${i === 0 ? "#fbbf24" : "#2a2a3a"}` }} />
+                            {p.teamLogo && <img src={p.teamLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -4, bottom: -4, width: 17, height: 17, objectFit: "contain", background: "#0b0f1a", borderRadius: "50%", padding: 1 }} />}
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 15, fontWeight: 800, color: "#f0f0f0", lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{shortName(p.name)}</div>
+                            <div style={{ fontSize: 10.5, color: "#94a3b8", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.team}{p.goals || p.assists ? ` · ${[p.goals ? `${p.goals}G` : "", p.assists ? `${p.assists}A` : ""].filter(Boolean).join(" ")}` : ""}</div>
+                          </div>
+                          <div style={{ fontSize: 22, fontWeight: 900, color: i === 0 ? "#fbbf24" : "#ffffff", textAlign: "right", fontFamily: "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif" }}>{p.rating.toFixed(1)}</div>
                         </div>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 17, fontWeight: 800, color: "#f0f0f0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</div>
-                          <div style={{ fontSize: 11.5, color: "#94a3b8", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.match}{p.goals || p.assists ? ` · ${[p.goals ? `${p.goals} goal${p.goals > 1 ? "s" : ""}` : "", p.assists ? `${p.assists} assist${p.assists > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ")}` : ""}</div>
-                        </div>
-                        <div style={{ fontSize: 24, fontWeight: 900, color: i === 0 ? "#fbbf24" : "#ffffff", minWidth: 46, textAlign: "right", fontFamily: "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif" }}>{p.rating.toFixed(1)}</div>
-                      </div>
-                    ))}
-                  </div>
-                );
-              })}
-              <div style={{ fontSize: 11, color: "#94a3b8", textAlign: "center", fontWeight: 600, marginTop: 4 }}>Deep433 rating · 45+ minutes played</div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ fontSize: 11, color: "#94a3b8", textAlign: "center", fontWeight: 600, marginTop: 10 }}>Deep433 rating · 45+ minutes played · G goals, A assists</div>
             </div>
           </GraphicCard>
           <button onClick={() => download(false)} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 15, fontWeight: 900, padding: 12 }}>
