@@ -14535,6 +14535,112 @@ function PlayerTrajectoryGraphic() {
 
 
 // ─── TEAM TRAJECTORY (one team, last 5 league seasons; compare up to 3) ─────
+// ─── GAMEWEEK TOP RATED (automatic) ─────────────────────────────────────────
+// Pulls the latest finished round of the chosen league and shows the top rated players for each position.
+// Players need 45 minutes or more. Data comes from /api/team-stats?mode=gameweekratings.
+const GW_LEAGUE_IDS = ["pl", "championship", "laliga", "seriea", "bundesliga", "ligue1", "scotprem", "eredivisie", "primeiraliga", "ucl", "uel"];
+const GW_GROUPS = [
+  { key: "goalkeepers", label: "Goalkeeper", plural: "Goalkeepers" },
+  { key: "defenders", label: "Defenders" },
+  { key: "midfielders", label: "Midfielders" },
+  { key: "attackers", label: "Attackers" },
+];
+function GameweekTopRatedGraphic() {
+  const cardRef = useRef(null);
+  const [leagueId, setLeagueId] = useState("pl");
+  const [gw, setGw] = useState("");
+  const [perPos, setPerPos] = useState(3);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+
+  const load = async () => {
+    setLoading(true); setError(""); setData(null);
+    try {
+      const r = await fetch(`/api/team-stats?mode=gameweekratings&leagueId=${leagueId}${gw ? `&gw=${encodeURIComponent(gw)}` : ""}`);
+      const d = await r.json();
+      if (!d.available) setError(d.reason === "Round not found" ? "That round number does not exist for this league." : d.reason === "No finished round yet" ? "No finished round yet for this league." : "Could not load the ratings. Try again in a minute.");
+      else setData(d);
+    } catch { setError("Could not load the ratings. Try again in a minute."); }
+    setLoading(false);
+  };
+
+  const download = async (transparent = false) => {
+    setDownloading(true);
+    try { await downloadCardImage(cardRef.current, `deep433-gameweek-top-rated-${leagueId}.png`, undefined, transparent); }
+    catch { alert("Download failed"); }
+    setDownloading(false);
+  };
+
+  const leagueLabel = LEAGUE_OPTIONS.find(l => l.id === leagueId)?.label || "";
+  const btn = (on) => ({ background: on ? "#4ade8022" : "none", border: `1px solid ${on ? "#4ade80" : "#2a2a3a"}`, borderRadius: 8, color: on ? "#4ade80" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "6px 10px" });
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ fontSize: 11, color: "#e2e8f0" }}>Picks the latest finished round of the league by itself and shows the top rated players for each position (45 minutes or more). Leave the gameweek blank for the latest, or type a number.</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {LEAGUE_OPTIONS.filter(l => GW_LEAGUE_IDS.includes(l.id)).map(l => (
+          <button key={l.id} onClick={() => { setLeagueId(l.id); setData(null); }} style={{ ...btn(leagueId === l.id), display: "flex", alignItems: "center", gap: 6 }}>
+            {LEAGUE_LOGOS[l.id] && <img src={LEAGUE_LOGOS[l.id]} alt="" style={{ width: 14, height: 14, objectFit: "contain" }} />}
+            {l.label}
+          </button>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <input value={gw} onChange={e => setGw(e.target.value.replace(/\D/g, ""))} placeholder="Gameweek (blank = latest)" inputMode="numeric" style={{ background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontSize: 13, padding: "8px 10px", fontFamily: "inherit", width: 190 }} />
+        <span style={{ fontSize: 12, color: "#e2e8f0" }}>Players per position</span>
+        {[1, 2, 3, 4, 5].map(n => <button key={n} onClick={() => setPerPos(n)} style={btn(perPos === n)}>{n}</button>)}
+      </div>
+      <button onClick={load} disabled={loading} style={{ background: "#4ade80", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 17, fontWeight: 900, padding: 12 }}>
+        {loading ? "Loading (about 15 seconds)..." : "Load Gameweek Ratings"}
+      </button>
+      {error && <div style={{ color: "#f87171", fontSize: 14 }}>{error}</div>}
+      {data && data.failedMatches > 0 && <div style={{ color: "#fbbf24", fontSize: 12 }}>{data.failedMatches} match(es) could not be read, so some players may be missing. Load again in a minute.</div>}
+
+      {data && (
+        <>
+          <GraphicCard cardRef={cardRef} label="Tap Download to save and share">
+            <div style={{ padding: "40px 18px 18px" }}>
+              <div style={{ marginBottom: 2 }}>Top Rated by Position</div>
+              <div style={{ marginBottom: 14 }}>{leagueLabel} · {data.label}</div>
+              {GW_GROUPS.map(g => {
+                const list = (data[g.key] || []).slice(0, perPos);
+                if (!list.length) return null;
+                return (
+                  <div key={g.key} style={{ marginBottom: 12 }}>
+                    <div style={{ fontSize: 13, fontWeight: 900, color: "#fbbf24", letterSpacing: 2, textTransform: "uppercase", margin: "0 2px 6px", fontFamily: "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif" }}>{list.length > 1 ? (g.plural || g.label) : (g.label.replace(/s$/, ""))}</div>
+                    {list.map((p, i) => (
+                      <div key={p.id || p.name} style={{ display: "flex", alignItems: "center", gap: 10, background: i === 0 ? "rgba(251,191,36,0.10)" : "rgba(255,255,255,0.04)", border: `1px solid ${i === 0 ? "rgba(251,191,36,0.45)" : "rgba(255,255,255,0.06)"}`, borderRadius: 12, padding: "6px 10px", marginBottom: 6 }}>
+                        <div style={{ position: "relative", width: 44, height: 44, flexShrink: 0 }}>
+                          <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 44, height: 44, borderRadius: "50%", objectFit: "cover", background: "#1a1a24", border: `2px solid ${i === 0 ? "#fbbf24" : "#2a2a3a"}` }} />
+                          {p.teamLogo && <img src={p.teamLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -4, bottom: -4, width: 20, height: 20, objectFit: "contain", background: "#0b0f1a", borderRadius: "50%", padding: 1 }} />}
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 17, fontWeight: 800, color: "#f0f0f0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</div>
+                          <div style={{ fontSize: 11.5, color: "#94a3b8", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.match}{p.goals || p.assists ? ` · ${[p.goals ? `${p.goals} goal${p.goals > 1 ? "s" : ""}` : "", p.assists ? `${p.assists} assist${p.assists > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ")}` : ""}</div>
+                        </div>
+                        <div style={{ fontSize: 24, fontWeight: 900, color: i === 0 ? "#fbbf24" : "#ffffff", minWidth: 46, textAlign: "right", fontFamily: "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif" }}>{p.rating.toFixed(1)}</div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+              <div style={{ fontSize: 11, color: "#94a3b8", textAlign: "center", fontWeight: 600, marginTop: 4 }}>Deep433 rating · 45+ minutes played</div>
+            </div>
+          </GraphicCard>
+          <button onClick={() => download(false)} disabled={downloading} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 15, fontWeight: 900, padding: 12 }}>
+            {downloading ? "Generating..." : "⬇ Download PNG"}
+          </button>
+          <button onClick={() => download(true)} disabled={downloading} style={{ background: "none", border: "1px dashed #666", borderRadius: 8, color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 13, padding: 10 }}>
+            {downloading ? "Generating..." : "⬇ Download Transparent PNG"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 const TEAMTRAJ_ROWS = [
   ["League position", "position", true], ["Before the split", "regularPosition", true], ["Gap to 1st", "gapToFirst", true], ["Points", "points"], ["Points per game", "ppg"],
   ["Goals scored", "goalsFor"], ["Goals per game", "gfpg"],
@@ -16494,7 +16600,7 @@ const LAB_META = {
   timing: ["Goal Timing", "clock", "matches"], fixtureresults: ["Fixtures", "calendar", "matches"], watchalong: ["Listen Along", "mic", "matches"],
   beyondscoresheet: ["Beyond Scoresheet", "target", "matches"], recap: ["Recap", "list", "matches"], bracket: ["Bracket", "trophy", "matches"],
   h2h: ["Player H2H", "swords", "players"], combinedxi: ["Combined XI", "star", "matches"], startingxi: ["Starting XI", "list", "matches"], leaguexi: ["League XI", "star", "players"], europexi: ["Europe XI", "star", "players"], worldxi: ["World XI", "star", "players"], formcard: ["Form Card", "chart", "matches"], player: ["Ratings", "star", "players"], playertrajectory: ["Trajectory", "chart", "players"], teamtrajectory: ["Team Trajectory", "chart", "teams"],
-  glove: ["Golden Glove", "shield", "players"], gameweekrating: ["GW Rating", "star", "players"], valuation: ["Valuation", "target", "players"],
+  glove: ["Golden Glove", "shield", "players"], gameweekrating: ["GW Rating", "star", "players"], gameweektop: ["GW Top Rated", "star", "players"], valuation: ["Valuation", "target", "players"],
   transfer: ["Transfer Fit", "swap", "players"], transferalert: ["Transfer Alerts", "swap", "players"], euroassists: ["Europe Players", "target", "players"],
   teamofweek: ["Team of Week", "star", "players"], percentileradar: ["Percentile Radar", "target", "players"], positionradar: ["Position Radar", "target", "players"],
   zoneofinfluence: ["Zone of Influence", "grid", "players"], advancedstats: ["Pass / GK / Def", "chart", "players"], awardrace: ["Award Race", "trophy", "players"],
@@ -16637,6 +16743,7 @@ export default function DataGraphics({ history = [], supabase }) {
     { id: "zoneofinfluence", label: "⚔️ Zone of Influence" },
     { id: "quickvs", label: "⚡ The Battle" },
     { id: "gameweekrating", label: "🌟 Gameweek Rating" },
+    { id: "gameweektop", label: "🌟 Gameweek Top Rated (auto)" },
     { id: "valuation", label: "💰 Player Valuation" },
     { id: "teambattle", label: "🥊 Team Stat Battle" },
     { id: "beyondscoresheet", label: "👁️ Beyond The Scoresheet" },
@@ -16722,6 +16829,7 @@ export default function DataGraphics({ history = [], supabase }) {
       {activeSection === "zoneofinfluence" && <ZoneOfInfluenceGraphic />}
       {activeSection === "quickvs" && <QuickVSGraphic />}
       {activeSection === "gameweekrating" && <GameweekRatingGraphic />}
+      {activeSection === "gameweektop" && <GameweekTopRatedGraphic />}
       {activeSection === "valuation" && <PlayerValuationGraphic />}
       {activeSection === "teambattle" && <TeamStatBattleGraphic />}
       {activeSection === "beyondscoresheet" && <BeyondScoresheetGraphic />}
