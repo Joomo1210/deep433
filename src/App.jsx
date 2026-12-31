@@ -45,7 +45,7 @@ const sameTie = (a, b) => tieCmp(a, b) === 0;
 // Display only: the round start used by the "X of 30 predicted" counter on the
 // Predict tab. Keep in step with the cutoff in computeLeaderboard and submitAndReveal
 // (and the database trigger) when a new round starts.
-const COUNTER_ROUND_START = new Date("2026-10-09T05:30:00Z");
+const COUNTER_ROUND_START = new Date("2027-01-01T00:00:00Z"); // Season League start
 
 // European leaderboard (Champions League + Europa League): one combined table
 // from Mon 12 Oct 01:00 UK (so early picks for Tuesday count), ongoing (no end date), with its own 30 prediction cap.
@@ -55,8 +55,11 @@ const COUNTER_ROUND_START = new Date("2026-10-09T05:30:00Z");
 // Weekly league status. Round 3 ended Sun 11 Oct 23:59 UK. While the next round is not
 // set up, the weekly counter shows "not open yet". When the next round is ready, set
 // WEEKLY_ROUND_END to its end time and WEEKLY_ROUND_LABEL to e.g. "Round 4 ends Sunday 23:59".
-const WEEKLY_ROUND_END = new Date("2026-10-11T22:59:00Z");
-const WEEKLY_ROUND_LABEL = "Round 3 ends Sunday 23:59";
+const WEEKLY_ROUND_END = new Date("2027-05-31T22:59:00Z"); // Sun 31 May 23:59 UK
+const WEEKLY_ROUND_LABEL = "Season League · January to May · clean slate from 1 January";
+// Season League (the Weekly board, reused): one board from 1 Jan 2027 to 31 May 2027, everyone on zero, no cap on predictions.
+// Keep in step with BOARDS.weekly.startIso in DataGraphics.jsx and the trigger and compute_board in season_league_2027.sql.
+const SEASON_START_DATE = new Date("2027-01-01T00:00:00Z");
 // Display only: text under the Euro counter.
 const EURO_ROUND_LABEL = "🇪🇺 Euro Cups board · 30 predictions across 2 weeks · starts Tue 13 Oct";
 const EURO_START_DATE = new Date("2026-10-12T00:00:00Z");
@@ -253,7 +256,7 @@ const PRIZE_AMOUNTS = null; // From January: top 3 share up to £300, no per-pla
 const PRIZE_POOL = "Up to £300";                // gold part of the headline
 const PRIZE_HEADLINE_REST = "shared by the top 3";   // rest of the headline   // rest of the headline
 const PRIZE_EYEBROW = "JANUARY TO MAY";
-const PRIZE_SUBLINE = "Predict free. Fresh start 1st January.";
+const PRIZE_SUBLINE = "Fresh start 1st January. Follow @Deep_433 on X to qualify.";
 const PRIZE_TITLES = ["DeepSharp", "DeepBrain", "DeepTarget"]; // named titles for 1st, 2nd, 3rd
 const SCORING_CHIPS = [["Exact score", "+5"], ["Outcome", "+3"], ["Over/Under", "+1"]];
 const POPULAR_LEAGUE_IDS = ["pl", "laliga", "seriea", "bundesliga", "ucl", "uel"];
@@ -764,9 +767,10 @@ function AuthScreen({ onGuestMode }) {
     setLoading(true); setError(""); setMessage("");
     try {
       if (mode === "signup") {
-        setError("New email sign-ups are paused. Tap Continue with Google above to join.");
-        setLoading(false);
-        return;
+        if (password.length < 6) { setError("Use a password of at least 6 characters."); setLoading(false); return; }
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: "https://deep433.com" } });
+        if (error) throw error;
+        if (!data.session) setMessage("Check your email and tap the link to confirm your account. Look in spam too.");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -804,8 +808,9 @@ function AuthScreen({ onGuestMode }) {
           <div style={{ textAlign: "center", fontSize: 13, color: "#94a3b8", lineHeight: 1.5 }}>Free to join. Uses your Google name and email only, and we never post for you.</div>
           {error && !showEmail && <div style={{ color: "#f87171", fontSize: 15, marginTop: 12, textAlign: "center" }}>{error}</div>}
           {!showEmail && (
-            <div style={{ textAlign: "center", marginTop: 18 }}>
-              <button onClick={() => setShowEmail(true)} style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontFamily: "inherit", fontSize: 14, textDecoration: "underline" }}>Already a member? Sign in with email</button>
+            <div style={{ textAlign: "center", marginTop: 18, display: "flex", flexDirection: "column", gap: 10 }}>
+              <button onClick={() => { setMode("signup"); setShowEmail(true); }} style={{ background: "none", border: "none", color: "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 15, fontWeight: 700, textDecoration: "underline" }}>Or sign up with email</button>
+              <button onClick={() => { setMode("login"); setShowEmail(true); }} style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontFamily: "inherit", fontSize: 14, textDecoration: "underline" }}>Already a member? Sign in with email</button>
             </div>
           )}
           {showEmail && (<>
@@ -823,7 +828,7 @@ function AuthScreen({ onGuestMode }) {
           </button>
           {mode === "login" && <div style={{ textAlign: "center", marginBottom: 12 }}><button onClick={handleForgot} disabled={loading} style={{ background: "none", border: "none", color: "#4ade80", cursor: "pointer", fontFamily: "inherit", fontSize: 15, textDecoration: "underline" }}>Forgot password?</button></div>}
           <div style={{ textAlign: "center", fontSize: 16, color: "#e2e8f0" }}>
-            {mode === "login" ? null : (<>Already have an account? <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={{ background: "none", border: "none", color: "#4ade80", cursor: "pointer", fontFamily: "inherit", fontSize: 16, fontWeight: 700 }}>Sign in</button></>)}
+            {mode === "login" ? (<>New here? <button onClick={() => { setMode("signup"); setError(""); setMessage(""); }} style={{ background: "none", border: "none", color: "#4ade80", cursor: "pointer", fontFamily: "inherit", fontSize: 16, fontWeight: 700 }}>Create account</button></>) : (<>Already have an account? <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={{ background: "none", border: "none", color: "#4ade80", cursor: "pointer", fontFamily: "inherit", fontSize: 16, fontWeight: 700 }}>Sign in</button></>)}
           </div>
           </>)}
         </div>
@@ -1103,7 +1108,7 @@ export default function FootballPredictor() {
     // warning and nothing to undo it. A round's cutoff should only ever
     // move when someone deliberately changes this line for a genuinely
     // new round, never on its own just because the month changed.
-    const LEADERBOARD_START_DATE = contest === "euro" ? EURO_START_DATE : contest === "monday" ? MONDAY_START_DATE : contest === "daily" ? DAILY_START_DATE : new Date("2026-10-09T05:30:00Z");
+    const LEADERBOARD_START_DATE = contest === "euro" ? EURO_START_DATE : contest === "monday" ? MONDAY_START_DATE : contest === "daily" ? DAILY_START_DATE : SEASON_START_DATE;
     const cutoff = LEADERBOARD_START_DATE.toISOString();
     // Supabase returns at most 1000 rows per request, so a busy round was silently cut off
     // (newest predictions dropped). Fetch in pages until everything is loaded.
@@ -1845,7 +1850,7 @@ useEffect(() => {
     // state, since that's never populated for a regular user submitting a
     // prediction. Matched the same case-insensitive home|away key
     // comparison already used for leaderboard scoring, for consistency.
-    const CONTEST_START_DATE = new Date("2026-10-09T05:30:00Z");
+    const CONTEST_START_DATE = SEASON_START_DATE;
     const keyOf = (h, a) => `${(h || "").trim().toLowerCase()}|${(a || "").trim().toLowerCase()}`;
     // European board has its own 30 cap. A missing euro_fixtures table or a
     // failed lookup just means no euro match is recognised, so nothing breaks.
@@ -1904,10 +1909,8 @@ useEffect(() => {
         new Date(h.created_at) >= CONTEST_START_DATE &&
         curatedKeysForCap.has(`${(h.home_team || "").trim().toLowerCase()}|${(h.away_team || "").trim().toLowerCase()}`)
       ).length;
-      if (contestPredictionsCount >= 30) {
-        setError("You've reached the 30 curated-match prediction limit for this contest round.");
-        return;
-      }
+      // Season League: no cap on predictions (the count above is kept for reference only).
+      void contestPredictionsCount;
     }
     const up = `${userHome}-${userAway}`;
     setUserPrediction(up);
@@ -2435,8 +2438,8 @@ if (!session && !guestMode) {
           <div style={{ display: "flex", alignItems: "flex-start", gap: 12, background: "#111820", border: "1px solid #1F2A36", borderRadius: 14, padding: 14 }}>
             <span style={{ color: "#F5C518", display: "inline-flex", marginTop: 1 }}><NavIcon name="clock" size={20} /></span>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: "#F5C518" }}>Weekly league: not open yet</div>
-              <div style={{ fontSize: 13, color: "#A9B4C0", marginTop: 3 }}>The next round opens soon. Euro matches below are open now.</div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: "#F5C518" }}>Season League: not open yet</div>
+              <div style={{ fontSize: 13, color: "#A9B4C0", marginTop: 3 }}>The Season League ran from January to May. Euro matches below are open now.</div>
             </div>
           </div>
         </div>
@@ -2453,12 +2456,12 @@ if (!session && !guestMode) {
           <div style={{ background: "#0d0d18", borderBottom: "1px solid #1a1a2e", padding: "10px 16px" }}>
             <div style={{ maxWidth: PAGE_MAX_WIDTH, margin: "0 auto" }}>
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-                <div style={{ fontSize: 22, fontWeight: 900, color: colour, letterSpacing: -0.3 }}>{shown} of 30 predicted</div>
+                <div style={{ fontSize: 22, fontWeight: 900, color: colour, letterSpacing: -0.3 }}>{made} predicted</div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: "#94a3b8" }}>
-                  {left === 0 ? "All 30 picks made" : `${left} left to play for the prize`}
+                  No limit · every curated match counts
                 </div>
               </div>
-              <div style={{ height: 6, background: "#1a1a2e", borderRadius: 3, marginTop: 6, overflow: "hidden" }}>
+              <div style={{ height: 0, background: "#1a1a2e", borderRadius: 3, marginTop: 0, overflow: "hidden" }}>
                 <div style={{ width: `${(shown / 30) * 100}%`, height: "100%", background: colour, borderRadius: 3, transition: "width .3s" }} />
               </div>
               {/* Display only: change this text when a new round starts. */}
@@ -2610,7 +2613,7 @@ if (!session && !guestMode) {
               <div className="card step1">
                 {userRole !== "admin" && (
                   <div style={{ fontSize: 12, color: "#C9D1D9", background: "#2EE66B0d", border: "1px solid #2EE66B33", borderRadius: 10, padding: "9px 12px", marginBottom: 16 }}>
-                    🏅 Only Deep433 curated matches are open. There are two separate boards: 🏅 CURATED is the weekly league, and 🇪🇺 CURATED · EURO is the Champions League and Europa League board (30 predictions across 2 weeks from Tue 13 Oct). Each has its own 30 picks, and they run side by side.
+                    🏅 Only Deep433 curated matches are open. There are two separate boards: 🏅 CURATED is the Season League (January to May, no limit on predictions), and 🇪🇺 CURATED · EURO is the Champions League and Europa League board (30 predictions across 2 weeks from Tue 13 Oct). They run side by side.
                   </div>
                 )}
                 {userRole === "admin" && (<>
@@ -3723,7 +3726,7 @@ if (!session && !guestMode) {
       {tab === "leaderboard" && (
         <div style={{ maxWidth: PAGE_MAX_WIDTH, margin: "0 auto", padding: "14px 12px" }}>
           <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-            {[{ id: "weekly", label: "🏅 Weekly" }, { id: "euro", label: "🇪🇺 Champions & Europa League" }, { id: "monday", label: "🌙 Monday Night" }, { id: "daily", label: "📅 Daily" }].map(c => (
+            {[{ id: "weekly", label: "🏅 Season League" }, { id: "euro", label: "🇪🇺 Champions & Europa League" }, { id: "monday", label: "🌙 Monday Night" }, { id: "daily", label: "📅 Daily" }].map(c => (
               <button key={c.id}
                 onClick={() => { setContest(c.id); setAdminFixtureLeague(c.id === "euro" ? "ucl" : "pl"); }}
                 style={{ flex: 1, background: contest === c.id ? "linear-gradient(135deg,#818cf8,#6366f1)" : "none", border: `1px solid ${contest === c.id ? "#818cf8" : "#2a2a3a"}`, borderRadius: 8, color: contest === c.id ? "#fff" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 800, padding: "8px 6px" }}>
@@ -3739,7 +3742,7 @@ if (!session && !guestMode) {
             Exact: 5pts · Outcome only: 3pts · O/U: +1pt
           </div>
           <div style={{ fontSize: 12, fontWeight: 800, color: "#fbbf24", marginBottom: 10 }}>
-            {contest === "monday" ? "🏆 Predict free · The leader after Monday night takes all 5K" : contest === "daily" ? "🏆 Predict free · 1st takes 7K · 2nd takes 3K · no limit on predictions" : "🏆 Predict free · Top 5 win cash every round"}
+            {contest === "monday" ? "🏆 Predict free · The leader after Monday night takes all 5K" : contest === "daily" ? "🏆 Predict free · 1st takes 7K · 2nd takes 3K · no limit on predictions" : "🏆 Predict free · Top 3 share up to £300 · January to May · no limit on predictions"}
           </div>
           {userRole === "admin" && (
             <button
@@ -3930,8 +3933,8 @@ if (!session && !guestMode) {
                       })}
                     </div>
                   )}
-                  <div style={{ fontSize: 11, color: "#94a3b8", margin: "14px 0 4px" }}>{contest === "daily" ? `${me.total} prediction${me.total === 1 ? "" : "s"} made` : `${me.total} of 30 predictions made`}</div>
-                  <div style={{ height: contest === "daily" ? 0 : 6, background: "#1a1a2e", borderRadius: 4, overflow: "hidden" }}>
+                  <div style={{ fontSize: 11, color: "#94a3b8", margin: "14px 0 4px" }}>{contest === "daily" || contest === "weekly" ? `${me.total} prediction${me.total === 1 ? "" : "s"} made` : `${me.total} of 30 predictions made`}</div>
+                  <div style={{ height: contest === "daily" || contest === "weekly" ? 0 : 6, background: "#1a1a2e", borderRadius: 4, overflow: "hidden" }}>
                     <div style={{ width: `${pctMe}%`, height: "100%", background: "linear-gradient(90deg,#4ade80,#22c55e)" }} />
                   </div>
                 </div>
@@ -3948,8 +3951,8 @@ if (!session && !guestMode) {
                   <div style={{ fontSize: 14, fontWeight: 800, color: "#f0f0f0" }}>You are {myRank}{myRank % 10 === 1 && myRank !== 11 ? "st" : myRank % 10 === 2 && myRank !== 12 ? "nd" : myRank % 10 === 3 && myRank !== 13 ? "rd" : "th"} · {me.points} pts</div>
                   <div style={{ fontSize: 12, fontWeight: 700, color: "#fbbf24" }}>{msg}</div>
                 </div>
-                <div style={{ fontSize: 11, color: "#94a3b8", margin: "8px 0 4px" }}>{contest === "daily" ? `${me.total} predictions made` : `${me.total} of 30 leaderboard predictions made`}</div>
-                <div style={{ height: contest === "daily" ? 0 : 6, background: "#1a1a2e", borderRadius: 4, overflow: "hidden" }}>
+                <div style={{ fontSize: 11, color: "#94a3b8", margin: "8px 0 4px" }}>{contest === "daily" || contest === "weekly" ? `${me.total} predictions made` : `${me.total} of 30 leaderboard predictions made`}</div>
+                <div style={{ height: contest === "daily" || contest === "weekly" ? 0 : 6, background: "#1a1a2e", borderRadius: 4, overflow: "hidden" }}>
                   <div style={{ width: `${pct}%`, height: "100%", background: "linear-gradient(90deg,#4ade80,#22c55e)" }} />
                 </div>
               </div>
