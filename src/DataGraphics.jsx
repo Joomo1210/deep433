@@ -43,10 +43,10 @@ const BOARDS = {
     headStart: false,
   },
   weekly: {
-    id: "weekly", emoji: "🏅", name: "Weekly League", switchLabel: "Weekly league",
+    id: "weekly", emoji: "🏅", name: "Season League", switchLabel: "Season League",
     fixturesTable: "leaderboard_fixtures",
-    startIso: "2026-10-30T00:00:00Z",          // round opens Fri 00:00 UK (first match-day reveal); keep in step with App.jsx and the SQL trigger
-    endsText: "Round ends Sunday 23:59 UK",// e.g. "Round 4 ends Sunday 23:59" once the next weekly round is set
+    startIso: "2027-01-01T00:00:00Z",          // Season League opens Fri 1 Jan 2027 00:00 UK; keep in step with SEASON_START_DATE in App.jsx and season_league_2027.sql
+    endsText: "Runs January to May",
     headStart: true,                           // ROUND_HEAD_START applies (set the table to {} when it expires)
   },
   monday: {
@@ -14091,6 +14091,7 @@ function PlayerTrajectoryGraphic() {
   const [downloading, setDownloading] = useState(false);
   const [metricMode, setMetricMode] = useState("attacking"); // "attacking" | "defensive"
   const [showRawData, setShowRawData] = useState(false);
+  const [leagueOnly, setLeagueOnly] = useState(false);
 
   const updateSlot = (index, patch) => {
     setSlots(prev => prev.map((s, i) => i === index ? { ...s, ...patch } : s));
@@ -14118,21 +14119,15 @@ function PlayerTrajectoryGraphic() {
     updateSlot(index, { loadingSquad: false });
   };
 
-  const loadTrajectory = async (index, pid) => {
-    const slot = slots[index];
-    updateSlot(index, { playerId: pid });
-    const p = slot.squad.find(sp => String(sp.id) === String(pid));
-    updateSlot(index, { basePlayer: p });
-    if (!p) return;
-
-    updateSlot(index, { loadingSeasons: true, seasons: null });
+  // Fetches the seasons for one player. leagueOnly=true keeps the domestic league only (no cups, Europe or Community Shield).
+  const fetchSeasons = async (pid, onlyLeague) => {
     const currentSeason = new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1; // season starts in July or later
     const results = [];
     for (let i = 0; i <= YEARS_BACK; i++) {
       const season = currentSeason - i;
       const label = `${season}-${String(season + 1).slice(-2)}`;
       try {
-        const r = await fetch(`/api/team-stats?mode=playerseason&playerId=${pid}&season=${season}`);
+        const r = await fetch(`/api/team-stats?mode=playerseason&playerId=${pid}&season=${season}${onlyLeague ? "&leagueOnly=true" : ""}`);
         const d = await r.json();
         // A season only counts when the API really has it. It quietly falls back to the previous season when the
         // requested one is empty, which would show the same numbers twice.
@@ -14147,9 +14142,43 @@ function PlayerTrajectoryGraphic() {
         results.push(blankSeason(label));
       }
     }
-    const ordered = results.reverse();
+    return results.reverse();
+  };
+
+  const loadTrajectory = async (index, pid) => {
+    const slot = slots[index];
+    updateSlot(index, { playerId: pid });
+    const p = slot.squad.find(sp => String(sp.id) === String(pid));
+    updateSlot(index, { basePlayer: p });
+    if (!p) return;
+
+    updateSlot(index, { loadingSeasons: true, seasons: null });
+    const ordered = await fetchSeasons(pid, leagueOnly);
     updateSlot(index, { seasons: ordered, loadingSeasons: false });
     if (index === 0) setMetricMode(modeForRole(roleOf(ordered, p)));
+  };
+
+  // "League only" switch: reloads every loaded player with or without cups, Europe and the Community Shield.
+  const toggleLeagueOnly = async (on) => {
+    setLeagueOnly(on);
+    const targets = slots.map((sl, i) => ({ sl, i })).filter(x => x.i < activeSlots && x.sl.playerId && x.sl.seasons);
+    for (const { sl, i } of targets) {
+      updateSlot(i, { loadingSeasons: true });
+      const ordered = await fetchSeasons(sl.playerId, on);
+      updateSlot(i, { seasons: ordered, loadingSeasons: false });
+    }
+  };
+
+  // Manual fix for the newest season when the data feed is behind (e.g. last night's goal not added yet).
+  const editLatest = (index, key, value) => {
+    setSlots(prev => prev.map((sl, i) => {
+      if (i !== index || !sl.seasons || !sl.seasons.length) return sl;
+      const next = sl.seasons.slice();
+      const last = { ...next[next.length - 1] };
+      last[key] = value === "" ? null : Number(value);
+      next[next.length - 1] = last;
+      return { ...sl, seasons: next };
+    }));
   };
 
   const download = async (transparent = false) => {
@@ -14285,6 +14314,30 @@ function PlayerTrajectoryGraphic() {
           </button>
         ))}
       </div>
+
+      {anyPlayerLoaded && (
+        <div style={{ border: "1px solid #2a2a3a", borderRadius: 8, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, color: "#e2e8f0", cursor: "pointer" }}>
+            <input type="checkbox" checked={leagueOnly} onChange={e => toggleLeagueOnly(e.target.checked)} />
+            League only (no cups, Europe or Community Shield)
+          </label>
+          {slots.slice(0, activeSlots).filter(sl => sl.seasons && sl.basePlayer).map((sl) => {
+            const idx = slots.indexOf(sl);
+            const last = sl.seasons[sl.seasons.length - 1] || {};
+            return (
+              <div key={idx} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, color: "#94a3b8" }}>
+                <span style={{ fontWeight: 700, color: "#e2e8f0" }}>Fix {sl.basePlayer.name} · {last.season}:</span>
+                {[["goals", "Goals"], ["assists", "Assists"], ["appearances", "Apps"]].map(([k, lab]) => (
+                  <label key={k} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    {lab}
+                    <input type="number" min="0" value={last[k] ?? ""} onChange={e => editLatest(idx, k, e.target.value)} style={{ width: 52, background: "#0d0d18", border: "1px solid #2a2a3a", borderRadius: 6, color: "#e2e8f0", padding: "4px 6px", fontFamily: "inherit" }} />
+                  </label>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {slots.slice(0, activeSlots).map((slot, index) => (
         <div key={index} style={{ border: "1px solid #2a2a3a", borderRadius: 8, padding: 10 }}>
@@ -14483,7 +14536,7 @@ function PlayerTrajectoryGraphic() {
 
 // ─── TEAM TRAJECTORY (one team, last 5 league seasons; compare up to 3) ─────
 const TEAMTRAJ_ROWS = [
-  ["League position", "position", true], ["Regular season", "regularPosition", true], ["Gap to 1st", "gapToFirst", true], ["Points", "points"], ["Points per game", "ppg"],
+  ["League position", "position", true], ["Before the split", "regularPosition", true], ["Gap to 1st", "gapToFirst", true], ["Points", "points"], ["Points per game", "ppg"],
   ["Goals scored", "goalsFor"], ["Goals per game", "gfpg"],
   ["Conceded", "goalsAgainst", true], ["Conceded per game", "gapg", true],
   ["Clean sheets", "cleanSheets"], ["Goal difference", "goalDiff"],
