@@ -477,7 +477,7 @@ function applyCardLook(root) {
   };
   const title = textEls.find(isHeading);
   if (title) {
-    setStyle(title, CARD_TITLE); fit(title, CARD_TITLE_PX, 26);
+    setStyle(title, CARD_TITLE); fit(title, CARD_TITLE_PX, 18);
     const tr = title.getBoundingClientRect();
     const tText = title.textContent.trim().toLowerCase();
     const sub = textEls.find(el => {
@@ -519,9 +519,15 @@ function GraphicCard({ children, cardRef, label, light = false, accent = "251,19
     let busy = false;
     const run = () => { if (busy) return; busy = true; try { applyCardLook(root); } finally { busy = false; } };
     run();
+    // The title is fitted by measuring its width. If the Barlow font finishes loading after that first measurement,
+    // the title is measured too narrow and runs off the card. Fit again once the fonts are ready.
+    let gone = false;
+    if (typeof document !== "undefined" && document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => { if (gone) return; root.querySelectorAll("[data-fit]").forEach(e => { delete e.dataset.fit; }); run(); });
+    }
     const mo = new MutationObserver(() => { run(); });
     mo.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] });
-    return () => mo.disconnect();
+    return () => { gone = true; mo.disconnect(); };
   });
   return (
     <div>
@@ -14554,6 +14560,15 @@ function GameweekTopRatedGraphic() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
+  // On a phone the card is narrow, so the layout switches to a compact size (smaller photos and text) to keep names readable.
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => setCompact(el.offsetWidth < 520));
+    ro.observe(el); setCompact(el.offsetWidth < 520);
+    return () => ro.disconnect();
+  }, [data]);
 
   const load = async () => {
     setLoading(true); setError(""); setData(null);
@@ -14601,28 +14616,28 @@ function GameweekTopRatedGraphic() {
       {data && (
         <>
           <GraphicCard cardRef={cardRef} label="Tap Download to save and share" maxW={600}>
-            <div style={{ padding: "40px 16px 16px" }}>
-              <div style={{ marginBottom: 2 }}>Top Rated by Position</div>
-              <div style={{ marginBottom: 14 }}>{leagueLabel} · {data.label}</div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+            <div style={{ padding: compact ? "38px 10px 12px" : "40px 16px 16px" }}>
+              <div style={{ marginBottom: 2 }}>{leagueLabel}</div>
+              <div style={{ marginBottom: 14 }}>{data.label} · Top Rated</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: compact ? 8 : 10 }}>
                 {GW_GROUPS.map(g => {
                   const list = (data[g.key] || []).slice(0, perPos);
-                  const shortName = (n) => { const t = String(n || "").trim().split(/\s+/); return n && n.length > 15 && t.length > 1 ? `${t[0][0]}. ${t.slice(1).join(" ")}` : n; };
+                  const shortName = (n) => { const t = String(n || "").trim().split(/\s+/); return n && n.length > (compact ? 11 : 15) && t.length > 1 ? `${t[0][0]}. ${t.slice(1).join(" ")}` : n; };
                   return (
-                    <div key={g.key} style={{ background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 14, padding: "10px 10px 6px", minWidth: 0 }}>
-                      <div style={{ fontSize: 14, fontWeight: 900, color: "#fbbf24", letterSpacing: 2, textTransform: "uppercase", margin: "0 2px 8px", fontFamily: "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif" }}>{list.length > 1 ? (g.plural || g.label) : g.label.replace(/s$/, "")}</div>
+                    <div key={g.key} style={{ background: "rgba(255,255,255,0.035)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 14, padding: compact ? "8px 6px 4px" : "10px 10px 6px", minWidth: 0 }}>
+                      <div style={{ fontSize: compact ? 12 : 14, fontWeight: 900, color: "#fbbf24", letterSpacing: compact ? 1 : 2, textTransform: "uppercase", margin: "0 2px 8px", fontFamily: "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif" }}>{list.length > 1 ? (g.plural || g.label) : g.label.replace(/s$/, "")}</div>
                       {!list.length && <div style={{ fontSize: 12, color: "#94a3b8", padding: "6px 2px 10px" }}>No player with 45+ minutes</div>}
                       {list.map((p, i) => (
-                        <div key={p.id || p.name} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 6px", marginBottom: 5, borderRadius: 10, background: i === 0 ? "rgba(251,191,36,0.12)" : "rgba(255,255,255,0.03)", border: `1px solid ${i === 0 ? "rgba(251,191,36,0.5)" : "rgba(255,255,255,0.05)"}` }}>
-                          <div style={{ position: "relative", width: 38, height: 38, flexShrink: 0 }}>
-                            <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover", background: "#1a1a24", border: `2px solid ${i === 0 ? "#fbbf24" : "#2a2a3a"}` }} />
-                            {p.teamLogo && <img src={p.teamLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -4, bottom: -4, width: 17, height: 17, objectFit: "contain", background: "#0b0f1a", borderRadius: "50%", padding: 1 }} />}
+                        <div key={p.id || p.name} style={{ display: "flex", alignItems: "center", gap: compact ? 5 : 8, padding: compact ? "4px 4px" : "5px 6px", marginBottom: 5, borderRadius: 10, background: i === 0 ? "rgba(251,191,36,0.12)" : "rgba(255,255,255,0.03)", border: `1px solid ${i === 0 ? "rgba(251,191,36,0.5)" : "rgba(255,255,255,0.05)"}` }}>
+                          <div style={{ position: "relative", width: compact ? 30 : 38, height: compact ? 30 : 38, flexShrink: 0 }}>
+                            <img src={p.photo} alt="" crossOrigin="anonymous" style={{ width: compact ? 30 : 38, height: compact ? 30 : 38, borderRadius: "50%", objectFit: "cover", background: "#1a1a24", border: `2px solid ${i === 0 ? "#fbbf24" : "#2a2a3a"}` }} />
+                            {p.teamLogo && <img src={p.teamLogo} alt="" crossOrigin="anonymous" style={{ position: "absolute", right: -4, bottom: -4, width: compact ? 14 : 17, height: compact ? 14 : 17, objectFit: "contain", background: "#0b0f1a", borderRadius: "50%", padding: 1 }} />}
                           </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 15, fontWeight: 800, color: "#f0f0f0", lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{shortName(p.name)}</div>
-                            <div style={{ fontSize: 10.5, color: "#94a3b8", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.team}{p.goals || p.assists ? ` · ${[p.goals ? `${p.goals}G` : "", p.assists ? `${p.assists}A` : ""].filter(Boolean).join(" ")}` : ""}</div>
+                            <div style={{ fontSize: compact ? 13 : 15, fontWeight: 800, color: "#f0f0f0", lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{shortName(p.name)}</div>
+                            <div style={{ fontSize: compact ? 9.5 : 10.5, color: "#94a3b8", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.team}{p.goals || p.assists ? ` · ${[p.goals ? `${p.goals}G` : "", p.assists ? `${p.assists}A` : ""].filter(Boolean).join(" ")}` : ""}</div>
                           </div>
-                          <div style={{ fontSize: 22, fontWeight: 900, color: i === 0 ? "#fbbf24" : "#ffffff", textAlign: "right", fontFamily: "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif" }}>{p.rating.toFixed(1)}</div>
+                          <div style={{ fontSize: compact ? 18 : 22, fontWeight: 900, color: i === 0 ? "#fbbf24" : "#ffffff", textAlign: "right", flexShrink: 0, fontFamily: "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif" }}>{p.rating.toFixed(1)}</div>
                         </div>
                       ))}
                     </div>
