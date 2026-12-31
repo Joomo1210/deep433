@@ -284,7 +284,7 @@ const LEAGUES = [
   { id: "bundesliga2", label: "2. Bundesliga", short: "2. Bundesliga" },
   { id: "serieb", label: "Serie B", short: "Serie B" },
   { id: "npfl", label: "NPFL", short: "NPFL" },
-  { id: "scotprem", label: "Scotland Premiership", short: "Scotland Premiership" },
+  { id: "scotprem", label: "Scottish Premiership", short: "Scottish Premiership" },
   { id: "uefanationsleague", label: "UEFA Nations League", short: "UEFA Nations League" },
   { id: "afconqualifiers", label: "AFCON Qualification", short: "AFCON Qualification" },
   { id: "concacafnationsleague", label: "CONCACAF Nations League", short: "CONCACAF Nations League" },
