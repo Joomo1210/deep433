@@ -470,7 +470,7 @@ function applyCardLook(root) {
   const fit = (el, maxPx, minPx) => {
     const key = `${el.textContent}|${root.clientWidth}`;
     if (el.dataset.fit === key) return;
-    const textW = () => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width; };
+    const textW = () => { const r = document.createRange(); r.selectNodeContents(el); return Math.max(r.getBoundingClientRect().width, el.scrollWidth || 0); };
     let px = maxPx; el.style.fontSize = px + "px";
     while (px > minPx && textW() > root.clientWidth - 36) { px -= 2; el.style.fontSize = px + "px"; }
     el.dataset.fit = key;
@@ -519,15 +519,19 @@ function GraphicCard({ children, cardRef, label, light = false, accent = "251,19
     let busy = false;
     const run = () => { if (busy) return; busy = true; try { applyCardLook(root); } finally { busy = false; } };
     run();
-    // The title is fitted by measuring its width. If the Barlow font finishes loading after that first measurement,
-    // the title is measured too narrow and runs off the card. Fit again once the fonts are ready.
+    // The title is fitted by measuring its width. If the Barlow font is not loaded yet at that moment, the title is measured
+    // too narrow and runs off the card. So the fit is repeated as soon as the font really loads, and once more shortly after.
     let gone = false;
-    if (typeof document !== "undefined" && document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(() => { if (gone) return; root.querySelectorAll("[data-fit]").forEach(e => { delete e.dataset.fit; }); run(); });
+    const refit = () => { if (gone) return; root.querySelectorAll("[data-fit]").forEach(e => { delete e.dataset.fit; }); run(); };
+    if (typeof document !== "undefined" && document.fonts) {
+      try { document.fonts.load("900 48px 'Barlow Condensed'").then(refit).catch(() => {}); } catch {}
+      try { document.fonts.addEventListener("loadingdone", refit); } catch {}
+      if (document.fonts.ready) document.fonts.ready.then(refit);
     }
+    const t1 = setTimeout(refit, 400), t2 = setTimeout(refit, 1500);
     const mo = new MutationObserver(() => { run(); });
     mo.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] });
-    return () => { gone = true; mo.disconnect(); };
+    return () => { gone = true; clearTimeout(t1); clearTimeout(t2); try { document.fonts.removeEventListener("loadingdone", refit); } catch {} mo.disconnect(); };
   });
   return (
     <div>
