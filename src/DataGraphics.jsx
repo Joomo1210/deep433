@@ -14592,7 +14592,8 @@ function GameweekTopRatedGraphic() {
     setDownloading(false);
   };
 
-  const leagueLabel = (LEAGUE_OPTIONS.find(l => l.id === leagueId)?.label || "").replace(/\s*\(.*\)\s*$/, ""); // title shows the plain name, e.g. "Primeira Liga" not "Primeira Liga (Portugal)"
+  const GW_TITLE_NAMES = { pl: "English Premier League" }; // names that differ from the picker label
+  const leagueLabel = GW_TITLE_NAMES[leagueId] || (LEAGUE_OPTIONS.find(l => l.id === leagueId)?.label || "").replace(/\s*\(.*\)\s*$/, ""); // title shows the plain name, e.g. "Primeira Liga" not "Primeira Liga (Portugal)"
   const btn = (on) => ({ background: on ? "#4ade8022" : "none", border: `1px solid ${on ? "#4ade80" : "#2a2a3a"}`, borderRadius: 8, color: on ? "#4ade80" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "6px 10px" });
 
   return (
