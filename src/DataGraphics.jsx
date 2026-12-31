@@ -232,7 +232,7 @@ const LEAGUE_OPTIONS = [
   { id: "bundesliga2", label: "2. Bundesliga" },
   { id: "serieb", label: "Serie B" },
   { id: "npfl", label: "NPFL" },
-  { id: "scotprem", label: "Scotland Premiership" },
+  { id: "scotprem", label: "Scottish Premiership" },
   { id: "primeiraliga", label: "Primeira Liga (Portugal)" },
   { id: "eredivisie", label: "Eredivisie (Netherlands)" },
   { id: "belgianpro", label: "Belgian Pro League" },
@@ -651,7 +651,7 @@ const LEAGUE_TABLE_OPTIONS = [
   { id: "bundesliga2", label: "2. Bundesliga" },
   { id: "serieb", label: "Serie B" },
   { id: "segunda", label: "Segunda División" },
-  { id: "scotprem", label: "Scotland Premiership" },
+  { id: "scotprem", label: "Scottish Premiership" },
   { id: "npfl", label: "NPFL" },
 ];
 
@@ -14588,7 +14588,7 @@ function GameweekTopRatedGraphic() {
     setDownloading(false);
   };
 
-  const leagueLabel = LEAGUE_OPTIONS.find(l => l.id === leagueId)?.label || "";
+  const leagueLabel = (LEAGUE_OPTIONS.find(l => l.id === leagueId)?.label || "").replace(/\s*\(.*\)\s*$/, ""); // title shows the plain name, e.g. "Primeira Liga" not "Primeira Liga (Portugal)"
   const btn = (on) => ({ background: on ? "#4ade8022" : "none", border: `1px solid ${on ? "#4ade80" : "#2a2a3a"}`, borderRadius: 8, color: on ? "#4ade80" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "6px 10px" });
 
   return (
@@ -14933,7 +14933,7 @@ function PasteStatsGraphic() {
     { id: "bundesliga2", label: "2. Bundesliga" },
     { id: "serieb", label: "Serie B" },
     { id: "npfl", label: "NPFL" },
-    { id: "scotprem", label: "Scotland Premiership" },
+    { id: "scotprem", label: "Scottish Premiership" },
   ];
 
   const METRICS_GOALSXG = [
