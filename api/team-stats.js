@@ -1021,6 +1021,101 @@ export default async function handler(req, res) {
   // /api/team-stats?mode=teamtrajectory&teamId=33&years=5
   // Per season: league, position, points, W/D/L, goals, clean sheets.
   // 3 API calls per season (leagues, teams/statistics, standings), run in parallel across seasons.
+  // ── Gameweek top rated players, by position (Gameweek Top Rated card) ──
+  // /api/team-stats?mode=gameweekratings&leagueId=pl            (latest finished round)
+  // /api/team-stats?mode=gameweekratings&leagueId=pl&gw=18      (a chosen round number)
+  // Calls: 1 round list, 1 current round, 1 to 3 fixture lists, then 1 per finished match (about 10 in a full round).
+  if (mode === "gameweekratings") {
+    const lg = LEAGUE_MAP[leagueId];
+    if (!lg) return res.status(400).json({ error: "Unknown league" });
+    const hdr = { "x-apisports-key": apiKey };
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    // A rate-limited call answers HTTP 200 with an errors object, so it is retried instead of read as "no data".
+    const getRaw = async path => {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const r = await fetch(`https://v3.football.api-sports.io/${path}`, { headers: hdr });
+          if (r.ok) {
+            const d = await r.json();
+            const errs = Array.isArray(d.errors) ? d.errors.length : Object.keys(d.errors || {}).length;
+            if (!errs) return d.response || [];
+          }
+        } catch {}
+        await sleep(500 * (attempt + 1));
+      }
+      throw new Error("API-Football unavailable");
+    };
+    const DONE = new Set(["FT", "AET", "PEN"]);
+    const SETTLED = new Set(["FT", "AET", "PEN", "PST", "CANC", "ABD", "AWD", "WO"]);
+    try {
+      const base = `league=${lg.id}&season=${lg.season}`;
+      const rounds = await getRaw(`fixtures/rounds?${base}`);
+      const fxOf = r => getRaw(`fixtures?${base}&round=${encodeURIComponent(r)}`);
+      let round = null, fixtures = [];
+      const gw = parseInt(req.query.gw, 10);
+      if (gw) {
+        round = rounds.find(r => new RegExp(`(^|\\D)${gw}$`).test(String(r))) || null;
+        if (!round) return res.status(200).json({ available: false, reason: "Round not found" });
+        fixtures = await fxOf(round);
+      } else {
+        const cur = (await getRaw(`fixtures/rounds?${base}&current=true`))[0];
+        let idx = rounds.indexOf(cur);
+        if (idx < 0) idx = rounds.length - 1;
+        // Newest round first: use the latest round where every match is settled and at least one was played.
+        for (let k = idx; k >= Math.max(0, idx - 4); k--) {
+          const fx = await fxOf(rounds[k]);
+          if (fx.length && fx.every(f => SETTLED.has(f.fixture?.status?.short)) && fx.some(f => DONE.has(f.fixture?.status?.short))) {
+            round = rounds[k]; fixtures = fx; break;
+          }
+        }
+      }
+      const played = fixtures.filter(f => DONE.has(f.fixture?.status?.short));
+      if (!round || !played.length) return res.status(200).json({ available: false, reason: "No finished round yet" });
+
+      const entries = [];
+      let failed = 0;
+      for (let i = 0; i < played.length; i += 5) {
+        const batch = played.slice(i, i + 5);
+        const got = await Promise.all(batch.map(async f => {
+          try { return { f, teams: await getRaw(`fixtures/players?fixture=${f.fixture.id}`) }; } catch { failed++; return null; }
+        }));
+        for (const g of got) {
+          if (!g) continue;
+          const { f, teams } = g;
+          const h = f.teams?.home?.name, a = f.teams?.away?.name, hg = f.goals?.home, ag = f.goals?.away;
+          for (const t of teams) {
+            for (const p of (t.players || [])) {
+              const gm = p.statistics?.[0]?.games || {};
+              const rating = parseFloat(gm.rating);
+              const minutes = gm.minutes || 0;
+              if (isNaN(rating) || minutes < 45) continue;
+              entries.push({
+                id: p.player?.id, name: p.player?.name, photo: p.player?.photo,
+                team: t.team?.name, teamLogo: t.team?.logo,
+                position: gm.position, rating, minutes,
+                goals: p.statistics?.[0]?.goals?.total || 0, assists: p.statistics?.[0]?.goals?.assists || 0,
+                match: `${h} ${hg}-${ag} ${a}`,
+              });
+            }
+          }
+        }
+      }
+      const rank = (a, b) => b.rating - a.rating || (b.goals + b.assists) - (a.goals + a.assists) || b.minutes - a.minutes;
+      const top = pos => entries.filter(e => e.position === pos).sort(rank).slice(0, 5);
+      const m = /(\d+)\s*$/.exec(String(round));
+      const complete = failed === 0;
+      res.setHeader("Cache-Control", complete ? "public, s-maxage=1800, stale-while-revalidate=1800" : "public, s-maxage=30");
+      return res.status(200).json({
+        available: true, round, label: m ? `Gameweek ${m[1]}` : String(round),
+        matches: played.length, totalMatches: fixtures.length, failedMatches: failed,
+        goalkeepers: top("G"), defenders: top("D"), midfielders: top("M"), attackers: top("F"),
+      });
+    } catch (err) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(502).json({ available: false, error: err.message });
+    }
+  }
+
   if (mode === "teamtrajectory") {
     if (!teamId) return res.status(400).json({ error: "teamId required" });
     const hdr = { "x-apisports-key": apiKey };
