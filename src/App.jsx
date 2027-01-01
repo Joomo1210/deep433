@@ -245,6 +245,13 @@ function premiumRevealMs(kickoff) {
   const ukHour = Number(guess.toLocaleString("en-GB", { timeZone: "Europe/London", hour: "2-digit", hour12: false }));
   return guess.getTime() - (ukHour - 6) * 3600000;
 }
+// Curated Season League matches open to players at 00:00 UK time on the day of kickoff (the database enforces the same match-day rule).
+function curatedRevealMs(kickoff) {
+  const day = new Date(kickoff).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  const guess = new Date(day + "T00:00:00Z");
+  const ukHour = Number(guess.toLocaleString("en-GB", { timeZone: "Europe/London", hour: "2-digit", hour12: false })) % 24;
+  return guess.getTime() - ukHour * 3600000;
+}
 const PREMIUM_MATCHES = [
   { home: "Manchester City", away: "PSG", kickoff: "2026-10-14T19:00:00Z", league: "Champions League" }, // add xUrl: "https://x.com/Deep_433/status/<post id>" once the post is up
   { home: "Roma", away: "Real Madrid", kickoff: "2026-10-14T19:00:00Z", league: "Champions League" }, // add xUrl: "https://x.com/Deep_433/status/<post id>" once the post is up
@@ -926,7 +933,7 @@ export default function FootballPredictor() {
   const [adminUpcomingOnly, setAdminUpcomingOnly] = useState(true);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [fixturesRaw, setFixtures] = useState([]);
-  // Curated matches can be loaded for the whole round up front. Players only see a match from 06:00 UK on
+  // Curated matches can be loaded for the whole round up front. Players only see a match from 00:00 UK on
   // its matchday (revealAt); admins see everything from day one. The tick above re-runs this every minute.
   const fixtures = fixturesRaw.filter(f => !f.revealAt || Date.now() >= f.revealAt);
   const hiddenUntilMatchday = fixturesRaw.length - fixtures.length;
@@ -1526,7 +1533,7 @@ export default function FootballPredictor() {
               home: r.home_team,
               away: r.away_team,
               kickoff: r.kickoff || null,
-              revealAt: r.kickoff ? premiumRevealMs(r.kickoff) : 0,
+              revealAt: r.kickoff ? curatedRevealMs(r.kickoff) : 0,
               date: getLocalDateString(r.kickoff ? new Date(r.kickoff) : new Date()),
               round: r.league_label || "",
               homeLogo: TEAM_LOGOS[r.home_team] || "",
@@ -2730,7 +2737,7 @@ if (!session && !guestMode) {
                   <div style={{ textAlign: "center", color: "#e2e8f0", fontSize: 16, padding: "20px 0" }}>Loading fixtures...</div>
                 )}
                 {!fixturesLoading && openFixtures.length === 0 && (
-                  <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 14, padding: "20px 0" }}>{fixtures.length > 0 ? "✅ You've predicted every open match. See History for your picks, and check back for the next matchday." : userRole === "admin" ? "No upcoming fixtures found for this competition" : hiddenUntilMatchday > 0 ? "Today's matches open at 6am UK time on matchday. Check back then, and join the Premium match on X in the meantime." : "No curated matches are open right now. Check back on matchday."}</div>
+                  <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 14, padding: "20px 0" }}>{fixtures.length > 0 ? "✅ You've predicted every open match. See History for your picks, and check back for the next matchday." : userRole === "admin" ? "No upcoming fixtures found for this competition" : hiddenUntilMatchday > 0 ? "Today's matches open at midnight UK time on matchday. Check back then, and join the Premium match on X in the meantime." : "No curated matches are open right now. Check back on matchday."}</div>
                 )}
                 <div className="fx-list-desk">
                   {Object.entries(fixturesByDate).map(([date, dateFixtures]) => (
