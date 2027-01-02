@@ -14796,6 +14796,136 @@ function GameweekStatsGraphic() {
   );
 }
 
+// ── Canvas version of the reel stage, used to record a downloadable video ──
+const REEL_FONT = "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif";
+function reelRR(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+// text with letter spacing (works in every browser); align = left | center | right
+function reelSpaced(ctx, text, x, y, spacing, align) {
+  const chars = [...text]; const ws = chars.map(c => ctx.measureText(c).width);
+  const total = ws.reduce((a, b) => a + b, 0) + spacing * (chars.length - 1);
+  let cx = align === "center" ? x - total / 2 : align === "right" ? x - total : x;
+  ctx.textAlign = "left";
+  chars.forEach((c, i) => { ctx.fillText(c, cx, y); cx += ws[i] + spacing; });
+  return total;
+}
+function reelFit(ctx, text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let t = text; while (t.length > 1 && ctx.measureText(t + "…").width > maxW) t = t.slice(0, -1);
+  return t + "…";
+}
+function reelImg(ctx, im, x, y, size) {
+  const r = Math.min(size / im.width, size / im.height); const w = im.width * r, h = im.height * r;
+  ctx.drawImage(im, x + (size - w) / 2, y + (size - h) / 2, w, h);
+}
+const reelEase = (p) => 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 2);
+const REEL_OUT = { H: "HOME WIN", D: "DRAW", A: "AWAY WIN" };
+
+// o = { sc, t, title, items:[{hn,an,hImg,aImg,st,oc,homeRec,awayRec,at}], mode, showRec }   (drawn in 1080x1920 units)
+function drawReelFrame(ctx, o) {
+  const W = 1080, H = 1920, { sc, t, title, items, mode } = o;
+  const n = items.length || 1;
+  const listTop = 470, listAvail = H - listTop - 230;
+  const rowH = Math.min(176, Math.floor(listAvail / n));
+  const nameFs = Math.min(60, Math.round(rowH * 0.44));
+  const crestPx = Math.min(84, Math.round(rowH * 0.62));
+  const boxPx = 190;
+  const listOffset = Math.max(0, Math.floor((listAvail - n * rowH) / 3));
+  const recOn = o.showRec && rowH >= 104;
+  const colW = (972 - 2 * crestPx - boxPx - 48) / 2;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.scale(sc, sc);
+  ctx.textBaseline = "middle";
+  let g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0b1226"); g.addColorStop(0.55, "#070b16"); g.addColorStop(1, "#05080f");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // gold glow at the top (pulses)
+  ctx.save(); ctx.globalAlpha = 0.875 - 0.125 * Math.cos(t * 2 * Math.PI / 3); ctx.translate(W / 2, 0); ctx.scale(810, 614);
+  g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, "rgba(245,197,24,.42)"); g.addColorStop(0.7, "rgba(245,197,24,0)");
+  ctx.fillStyle = g; ctx.fillRect(-1, 0, 2, 1); ctx.restore();
+  // light beams
+  const beam = (ox, oy, a1, a2) => { const L = 3400, p = (a) => [ox + Math.sin(a * Math.PI / 180) * L, oy - Math.cos(a * Math.PI / 180) * L]; const [x1, y1] = p(a1), [x2, y2] = p(a2); ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.closePath(); ctx.fill(); };
+  ctx.fillStyle = "rgba(96,165,250,.16)"; beam(0.22 * W, -0.06 * H, 232.4, 239.6); beam(0.78 * W, -0.06 * H, 182.4, 189.6);
+  g = ctx.createLinearGradient(0, H, 0, H - 230); g.addColorStop(0, "rgba(34,197,94,.30)"); g.addColorStop(1, "rgba(34,197,94,0)"); ctx.fillStyle = g; ctx.fillRect(0, H - 230, W, 230);
+  g = ctx.createLinearGradient(0, 0, W, 0); g.addColorStop(0, "#4ade80"); g.addColorStop(0.5, "#fbbf24"); g.addColorStop(1, "#a78bfa"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 14);
+  // crown
+  ctx.save(); ctx.translate((W - 150) / 2, 58); ctx.shadowColor = "rgba(245,197,24,.7)"; ctx.shadowBlur = 22 * sc;
+  const crown = new Path2D("M12 96 L4 30 L42 58 L75 8 L108 58 L146 30 L138 96 Z");
+  ctx.fillStyle = "#fbbf24"; ctx.fill(crown); ctx.shadowColor = "transparent"; ctx.lineWidth = 4; ctx.lineJoin = "round"; ctx.strokeStyle = "#b45309"; ctx.stroke(crown);
+  ctx.fillStyle = "#fde68a"; [[4, 28, 8], [75, 8, 9], [146, 28, 8]].forEach(([cx, cy, r]) => { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); });
+  ctx.restore();
+  // title + subtitle
+  const tfs = title.length > 9 ? 150 : 190;
+  ctx.save(); ctx.font = `900 ${tfs}px ${REEL_FONT}`; ctx.fillStyle = "#fff"; ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = 30 * sc; ctx.shadowOffsetY = 6 * sc;
+  reelSpaced(ctx, title, W / 2, 182 + tfs * 0.95 / 2, 10, "center"); ctx.restore();
+  ctx.font = `900 60px ${REEL_FONT}`; ctx.fillStyle = "#fbbf24"; reelSpaced(ctx, "DEEP433 PREDICTIONS", W / 2, 182 + tfs * 0.95 + 10 + 36, 12, "center");
+  // rows
+  items.forEach((it, k) => {
+    const y = listTop + listOffset + k * rowH, h = rowH - 8, cy = y + h / 2;
+    const on = t >= it.at, age = t - it.at;
+    ctx.fillStyle = k % 2 ? "rgba(255,255,255,.05)" : "rgba(255,255,255,.09)"; reelRR(ctx, 36, y, 1008, h, 16); ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = on && it.oc ? "rgba(251,191,36,.28)" : "rgba(255,255,255,.08)"; reelRR(ctx, 36.5, y + 0.5, 1007, h - 1, 16); ctx.stroke();
+    const hx1 = 54 + colW, clx = hx1 + 12, bx = clx + crestPx + 12, crx = bx + boxPx + 12, ax0 = crx + crestPx + 12;
+    const fsOf = (nm) => nameFs * (nm.length > 13 ? 0.66 : nm.length > 10 ? 0.8 : 1);
+    const recFs = Math.max(22, Math.round(rowH * 0.2));
+    const side = (nm, rec, gold, xEdge, align) => {
+      const fs = fsOf(nm), nameLine = fs * 1.02, recLine = recFs * 1.2;
+      const hasRec = recOn && rec; const blockH = hasRec ? nameLine + 4 + recLine : nameLine, top = cy - blockH / 2;
+      ctx.save(); ctx.font = `800 ${fs}px ${REEL_FONT}`; ctx.fillStyle = gold ? "#fde047" : "#fff";
+      if (gold) { ctx.shadowColor = "rgba(251,191,36,.7)"; ctx.shadowBlur = 26 * sc; }
+      ctx.textAlign = align; ctx.fillText(reelFit(ctx, nm, colW), xEdge, top + nameLine / 2); ctx.restore();
+      if (hasRec) { ctx.save(); ctx.font = `700 ${recFs}px ${REEL_FONT}`; ctx.fillStyle = "#94a3b8"; reelSpaced(ctx, rec, xEdge, top + nameLine + 4 + recLine / 2, 1, align); ctx.restore(); }
+    };
+    side(it.hn, it.homeRec, on && it.oc === "H" && mode !== "score", hx1, "right");
+    side(it.an, it.awayRec, on && it.oc === "A" && mode !== "score", ax0, "left");
+    const crest = (im, nm, x) => {
+      if (im) { reelImg(ctx, im, x, cy - crestPx / 2, crestPx); return; }
+      ctx.beginPath(); ctx.arc(x + crestPx / 2, cy, crestPx / 2, 0, Math.PI * 2); ctx.fillStyle = "#1B2633"; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = "#2A3848"; ctx.stroke();
+      ctx.fillStyle = "#9FB0C3"; ctx.font = `800 ${crestPx * 0.4}px ${REEL_FONT}`; ctx.textAlign = "center"; ctx.fillText(cmInitials(nm), x + crestPx / 2, cy);
+    };
+    crest(it.hImg, it.hn, clx); crest(it.aImg, it.an, crx);
+    // result box
+    const bh = rowH * 0.7, by = cy - bh / 2;
+    ctx.save();
+    if (on) { ctx.shadowColor = "rgba(251,191,36,.55)"; ctx.shadowBlur = 34 * sc; g = ctx.createLinearGradient(0, by, 0, by + bh); g.addColorStop(0, "#fde047"); g.addColorStop(1, "#f59e0b"); ctx.fillStyle = g; }
+    else ctx.fillStyle = "rgba(251,191,36,.14)";
+    reelRR(ctx, bx, by, boxPx, bh, 14); ctx.fill(); ctx.shadowColor = "transparent";
+    ctx.lineWidth = 3; ctx.strokeStyle = on ? "#fde68a" : "rgba(251,191,36,.45)"; reelRR(ctx, bx + 1.5, by + 1.5, boxPx - 3, bh - 3, 13); ctx.stroke();
+    const text = mode === "outcome" ? (it.oc ? REEL_OUT[it.oc] : "") : it.st;
+    if (on && text) {
+      let fs = mode === "outcome" ? Math.min(42, rowH * 0.32) : Math.min(96, rowH * 0.56);
+      ctx.font = `900 ${fs}px ${REEL_FONT}`; const room = boxPx - 24, w = ctx.measureText(text).width + (mode === "outcome" ? text.length : 0);
+      if (w > room) { fs *= room / w; ctx.font = `900 ${fs}px ${REEL_FONT}`; }
+      const p = Math.min(1, age / 0.45); const s = p < 0.55 ? 0.4 + 0.78 * reelEase(p / 0.55) : 1.18 - 0.18 * reelEase((p - 0.55) / 0.45);
+      ctx.globalAlpha = p < 0.55 ? p / 0.55 : 1; ctx.translate(bx + boxPx / 2, cy); ctx.scale(s, s); ctx.fillStyle = "#0b1020";
+      reelSpaced(ctx, text, 0, 0, mode === "outcome" ? 1 : 0, "center");
+    }
+    ctx.restore();
+  });
+  ctx.font = `700 40px ${REEL_FONT}`; ctx.fillStyle = "#cbd5e1"; reelSpaced(ctx, "DEEP433 · ONLY ON DEEP433", W / 2, H - 46 - 24, 9, "center");
+  ctx.restore();
+}
+// short tick sound into a recording stream
+function reelTickTo(c, dest) {
+  const o = c.createOscillator(), g = c.createGain(); o.type = "triangle"; o.frequency.value = 740 + Math.random() * 160;
+  g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(0.3, c.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.2);
+  o.connect(g); g.connect(dest); o.start(); o.stop(c.currentTime + 0.22);
+}
+// loads a crest so it can be drawn on a canvas: direct with CORS first, then through our own server route
+function reelLoadImg(url) {
+  const tryLoad = (src, cors) => new Promise((res) => { const im = new Image(); if (cors) im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+  return (async () => {
+    if (!url) return null;
+    const direct = await tryLoad(url, true); if (direct) return direct;
+    try {
+      const r = await fetch(`/api/team-stats?mode=crest&url=${encodeURIComponent(url)}`);
+      if (r.ok) { const u = URL.createObjectURL(await r.blob()); const im = await tryLoad(u, false); if (im) return im; }
+    } catch { /* initials badge */ }
+    return null;
+  })();
+}
+
 // ─── PREDICTION REEL / FRIDAY PICKS (animated, for screen-recording) ─────────
 // Vertical 9:16 stage: the chosen curated matches with empty boxes that fill in one by one.
 // "Suggest picks" reads each team's home and away league record and proposes a result and score; every pick can be edited.
@@ -14818,7 +14948,11 @@ function PredictionReelGraphic({ supabase }) {
   const [full, setFull] = useState(false);
   const [secs, setSecs] = useState(1.4);
   const [sound, setSound] = useState(true);
-  const [revealMode, setRevealMode] = useState("both");
+  const [revealMode, setRevealMode] = useState("outcome");
+  const [recording, setRecording] = useState(false);
+  const [recMsg, setRecMsg] = useState("");
+  const [recDone, setRecDone] = useState("");
+  const recCanvas = useRef(null);
   const [showRec, setShowRec] = useState(true);
   const [customTitle, setCustomTitle] = useState("");
   const [vp, setVp] = useState({ w: 400, h: 800 });
@@ -14968,7 +15102,7 @@ function PredictionReelGraphic({ supabase }) {
   const listOffset = Math.max(0, Math.floor((listAvail - n * rowH) / 3));
   const recOn = showRec && rowH >= 104;
   const FONT = "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif";
-  const OUT_LABEL = { H: "HOME", D: "DRAW", A: "AWAY" };
+  const OUT_LABEL = REEL_OUT;
 
   const renderStage = (scale) => (
     <div style={{ width: 1080 * scale, height: stageH * scale, overflow: "hidden", position: "relative", borderRadius: full ? 0 : 14, background: "#060913" }}>
@@ -14995,7 +15129,7 @@ function PredictionReelGraphic({ supabase }) {
             const nameStyle = (nm, gold) => ({ fontSize: fs(nm), fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.02, color: gold ? "#fde047" : "#fff", textShadow: gold ? "0 0 26px rgba(251,191,36,.7)" : "none" });
             const recStyle = { fontSize: Math.max(22, Math.round(rowH * 0.2)), fontWeight: 700, color: "#94a3b8", whiteSpace: "nowrap", letterSpacing: 1, marginTop: 4 };
             const boxText = revealMode === "outcome" ? (oc ? OUT_LABEL[oc] : "") : st;
-            const boxFs = revealMode === "outcome" ? Math.min(52, rowH * 0.36) : Math.min(96, rowH * 0.56);
+            const boxFs = revealMode === "outcome" ? Math.min(42, rowH * 0.32) : Math.min(96, rowH * 0.56);
             return (
               <div key={r.i} style={{ height: rowH - 8, marginBottom: 8, display: "grid", gridTemplateColumns: `minmax(0,1fr) auto ${boxPx}px auto minmax(0,1fr)`, alignItems: "center", gap: 12, padding: "0 18px", borderRadius: 16, background: k % 2 ? "rgba(255,255,255,.05)" : "rgba(255,255,255,.09)", border: `1px solid ${on && oc ? "rgba(251,191,36,.28)" : "rgba(255,255,255,.08)"}` }}>
                 <div style={{ textAlign: "right", minWidth: 0 }}>
@@ -15003,7 +15137,7 @@ function PredictionReelGraphic({ supabase }) {
                   {recOn && inf?.available && <div style={recStyle}>{inf.homeRecText}</div>}
                 </div>
                 <CMCrest name={hn} url={crests[hn]} size={crestPx} />
-                <div style={{ height: rowH * 0.7, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", background: on ? "linear-gradient(180deg,#fde047,#f59e0b)" : "rgba(251,191,36,.14)", border: `3px solid ${on ? "#fde68a" : "rgba(251,191,36,.45)"}`, color: "#0b1020", fontSize: boxFs, fontWeight: 900, letterSpacing: revealMode === "outcome" ? 2 : 0, boxShadow: on ? "0 0 34px rgba(251,191,36,.55)" : "none" }}>
+                <div style={{ height: rowH * 0.7, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", background: on ? "linear-gradient(180deg,#fde047,#f59e0b)" : "rgba(251,191,36,.14)", border: `3px solid ${on ? "#fde68a" : "rgba(251,191,36,.45)"}`, color: "#0b1020", fontSize: boxFs, fontWeight: 900, letterSpacing: revealMode === "outcome" ? 1 : 0, whiteSpace: "nowrap", boxShadow: on ? "0 0 34px rgba(251,191,36,.55)" : "none" }}>
                   {on && boxText ? <span style={{ display: "inline-block", animation: "d433pop .45s ease-out" }}>{boxText}</span> : ""}
                 </div>
                 <CMCrest name={an} url={crests[an]} size={crestPx} />
@@ -15020,6 +15154,64 @@ function PredictionReelGraphic({ supabase }) {
     </div>
   );
 
+
+  const downloadVideo = async () => {
+    if (!view.length || recording) return;
+    stop(); setShown(0); setRecording(true); setRecMsg("Getting ready..."); setRecDone(""); setError("");
+    let actx = null;
+    try {
+      if (typeof MediaRecorder === "undefined") throw new Error("This browser cannot record video. Use a recent Chrome, Edge or Safari, or screen-record the full screen version.");
+      let dest = null;
+      if (sound) { try { const A = window.AudioContext || window.webkitAudioContext; actx = new A(); if (actx.state === "suspended") actx.resume(); dest = actx.createMediaStreamDestination(); } catch { dest = null; } }
+      try { await Promise.all(["900 60px", "800 60px", "700 40px"].map(f => document.fonts.load(`${f} "Barlow Condensed"`))); } catch { /* fallback font */ }
+      const urls = [...new Set(view.flatMap(r => [crests[cmFix(r.home_team)], crests[cmFix(r.away_team)]]).filter(Boolean))];
+      const imgMap = {}; await Promise.all(urls.map(async u => { imgMap[u] = await reelLoadImg(u); }));
+      await new Promise(r => setTimeout(r, 80));
+      const cv = recCanvas.current; if (!cv) throw new Error("Could not start the recorder.");
+      const OW = 720, OH = 1280, sc = OW / 1080; cv.width = OW; cv.height = OH;
+      const ctx = cv.getContext("2d");
+      const stream = cv.captureStream(30);
+      if (dest) dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
+      const types = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+      const mime = types.find(tp => MediaRecorder.isTypeSupported(tp)) || "";
+      const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6000000 } : { videoBitsPerSecond: 6000000 });
+      const chunks = []; rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      const finished = new Promise(res => { rec.onstop = res; });
+      const step = Math.max(0.3, secs);
+      const items = view.map((r, k) => {
+        const inf = info[key(r.i)], hn = cmFix(r.home_team), an = cmFix(r.away_team);
+        return { hn, an, hImg: imgMap[crests[hn]] || null, aImg: imgMap[crests[an]] || null, st: scoreText(r.i), oc: outcomeOf(r.i), homeRec: inf?.available ? inf.homeRecText : "", awayRec: inf?.available ? inf.awayRecText : "", at: 1.2 + (k + 1) * step };
+      });
+      const total = items[items.length - 1].at + 3;
+      drawReelFrame(ctx, { sc, t: 0, title, items, mode: revealMode, showRec });
+      rec.start(250);
+      const t0 = performance.now(); let lastShown = 0, lastSec = -1;
+      await new Promise(done => {
+        const frame = () => {
+          const t = (performance.now() - t0) / 1000;
+          drawReelFrame(ctx, { sc, t, title, items, mode: revealMode, showRec });
+          const sh = items.filter(it => t >= it.at).length;
+          if (sh > lastShown) { lastShown = sh; if (dest) { try { reelTickTo(actx, dest); } catch { /* silent */ } } }
+          if (Math.floor(t) !== lastSec) { lastSec = Math.floor(t); setRecMsg(`Recording the reel... ${Math.min(Math.floor(t), Math.ceil(total))}s of ${Math.ceil(total)}s. Keep this screen open.`); }
+          if (t >= total) { done(); return; }
+          requestAnimationFrame(frame);
+        };
+        frame();
+      });
+      rec.stop(); await finished;
+      const type = rec.mimeType || mime || "video/webm";
+      const blob = new Blob(chunks, { type });
+      if (!blob.size) throw new Error("The recording came out empty. Try again, or screen-record the full screen version.");
+      const ext = /mp4/i.test(type) ? "mp4" : "webm";
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+      a.download = `Deep433_Predictions_${title.replace(/[^A-Z0-9]+/g, "_")}_${date}.${ext}`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setRecDone(ext === "mp4" ? "Video saved (MP4)." : "Video saved as WEBM. X needs MP4, so on this browser convert it or use Chrome on a computer or Safari.");
+    } catch (e) { setError(e.message || "Could not record the video."); }
+    try { if (actx) actx.close(); } catch { /* ignore */ }
+    setRecording(false); setRecMsg("");
+  };
+
   const inlineScale = Math.min(boxW, 420) / 1080;
   const fullScale = Math.min(vp.w / 1080, vp.h / stageH);
   const inp = { background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontSize: 13, padding: "7px 8px", fontFamily: "inherit" };
@@ -15028,7 +15220,7 @@ function PredictionReelGraphic({ supabase }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ fontSize: 11, color: "#e2e8f0" }}>An animated reel of curated matches: empty boxes fill in one by one. Load the matches (a date or a range such as Friday to Sunday), tick up to 10 to 16, press Suggest picks to get a result and score for each from the teams' home and away league records, change anything you disagree with, then press Play full screen and screen-record your phone. Tap the screen when it finishes to leave full screen.</div>
+      <div style={{ fontSize: 11, color: "#e2e8f0" }}>An animated reel of curated matches: empty boxes fill in one by one. Load the matches (a date or a range such as Friday to Sunday), tick up to 10 to 16, press Suggest picks to get a result and score for each from the teams' home and away league records, change anything you disagree with, then press Download video to save the reel as a video file (or Play full screen to screen-record it yourself). Tap the screen when full screen finishes to leave it.</div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {[["weekly", "Season League"], ["daily", "Daily"], ["monday", "Monday"], ["euro", "Europe"], ["all", "All boards"]].map(([v, l]) => <button key={v} onClick={() => setSource(v)} style={btn(source === v)}>{l}</button>)}
       </div>
@@ -15069,7 +15261,7 @@ function PredictionReelGraphic({ supabase }) {
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ fontSize: 12, color: "#e2e8f0" }}>Reel shows:</span>
-            {[["both", "Winner + score"], ["outcome", "Result only"], ["score", "Score only"]].map(([v, l]) => <button key={v} onClick={() => setRevealMode(v)} style={btn(revealMode === v)}>{l}</button>)}
+            {[["outcome", "Home win / Draw / Away win"], ["both", "Winner + score"], ["score", "Score only"]].map(([v, l]) => <button key={v} onClick={() => setRevealMode(v)} style={btn(revealMode === v)}>{l}</button>)}
             <button onClick={() => setShowRec(x => !x)} style={btn(showRec)}>{showRec ? "Records on" : "Records off"}</button>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -15080,11 +15272,15 @@ function PredictionReelGraphic({ supabase }) {
             {!full && renderStage(inlineScale)}
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button onClick={downloadVideo} disabled={recording || !nSel} style={{ background: "linear-gradient(135deg,#fbbf24,#f59e0b)", border: "none", borderRadius: 8, color: "#1a1306", cursor: "pointer", fontFamily: "inherit", fontSize: 15, fontWeight: 900, padding: "11px 16px", opacity: recording ? 0.6 : 1 }}>{recording ? "Recording..." : "⬇ Download video"}</button>
             <button onClick={() => play(true)} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 15, fontWeight: 900, padding: "11px 16px" }}>▶ Play full screen</button>
             <button onClick={() => play(false)} style={btn(false)}>Preview here</button>
             <button onClick={() => { stop(); setShown(0); }} style={btn(false)}>Reset</button>
             <button onClick={() => { stop(); setShown(view.length); }} style={btn(false)}>Show all</button>
           </div>
+          {recMsg && <div style={{ color: "#fbbf24", fontSize: 13 }}>{recMsg}</div>}
+          {recDone && !recording && <div style={{ color: "#4ade80", fontSize: 13 }}>{recDone}</div>}
+          <canvas ref={recCanvas} style={{ width: "100%", maxWidth: 240, borderRadius: 12, display: recording ? "block" : "none" }} />
         </>
       )}
       {full && (
