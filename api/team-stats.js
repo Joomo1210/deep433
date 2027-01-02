@@ -1131,6 +1131,131 @@ export default async function handler(req, res) {
     }
   }
 
+  // ── Friday Picks: suggested result for each match from the teams' home and away league records ──
+  // /api/team-stats?mode=fridaypicks&matches=[["Home","Away"],...]
+  // Per match: find both teams, find their domestic league, read that league table once (home and away splits for every team)
+  // and compare the home side's HOME record with the away side's AWAY record. About 3 calls per match plus 1 per league.
+  if (mode === "fridaypicks") {
+    const hdr = { "x-apisports-key": apiKey };
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const getRaw = async path => {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const r = await fetch(`https://v3.football.api-sports.io/${path}`, { headers: hdr });
+          if (r.ok) {
+            const d = await r.json();
+            const errs = Array.isArray(d.errors) ? d.errors.length : Object.keys(d.errors || {}).length;
+            if (!errs) return d.response || [];
+          }
+        } catch {}
+        await sleep(500 * (attempt + 1));
+      }
+      throw new Error("API-Football unavailable");
+    };
+    let pairs = [];
+    try { pairs = JSON.parse(req.query.matches || "[]"); } catch { return res.status(400).json({ error: "matches must be JSON" }); }
+    pairs = (Array.isArray(pairs) ? pairs : []).filter(p => Array.isArray(p) && p[0] && p[1]).slice(0, 16);
+    if (!pairs.length) return res.status(400).json({ error: "matches required" });
+    const now = new Date();
+    const season = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
+    const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    const ALIAS = {
+      "qpr": "Queens Park Rangers", "man utd": "Manchester United", "man united": "Manchester United", "man city": "Manchester City",
+      "spurs": "Tottenham", "wolves": "Wolverhampton Wanderers", "west brom": "West Bromwich Albion", "nottm forest": "Nottingham Forest",
+      "nott m forest": "Nottingham Forest", "sheff utd": "Sheffield United", "sheff wed": "Sheffield Wednesday", "leeds": "Leeds United",
+      "brighton": "Brighton", "newcastle": "Newcastle", "preston": "Preston North End", "bristol city": "Bristol City", "birmingham": "Birmingham",
+      "cardiff": "Cardiff", "stoke": "Stoke", "hull": "Hull", "norwich": "Norwich", "blackburn": "Blackburn", "boro": "Middlesbrough",
+      "atletico madrid": "Atletico Madrid", "inter": "Inter", "ac milan": "AC Milan", "psg": "Paris Saint Germain",
+    };
+    const teamCache = new Map();
+    const findTeam = async name => {
+      const key = norm(name);
+      if (teamCache.has(key)) return teamCache.get(key);
+      const q = ALIAS[key] || name;
+      let out = null;
+      try {
+        const list = (await getRaw(`teams?search=${encodeURIComponent(q)}`)).filter(t => !t.team?.national && !/( w| u\d+| ii| women)$/i.test(t.team?.name || ""));
+        const qn = norm(q);
+        const hit = list.find(t => norm(t.team.name) === qn)
+          || list.find(t => norm(t.team.name).startsWith(qn) || (qn.startsWith(norm(t.team.name)) && norm(t.team.name).length >= 4))
+          || list.find(t => norm(t.team.name).includes(qn));
+        if (hit) out = { id: hit.team.id, name: hit.team.name, logo: hit.team.logo };
+      } catch {}
+      teamCache.set(key, out);
+      return out;
+    };
+    const names = [...new Set(pairs.flat().map(String))];
+    for (let i = 0; i < names.length; i += 6) {
+      await Promise.all(names.slice(i, i + 6).map(findTeam));
+      await sleep(150);
+    }
+    const leagueOfTeam = new Map();
+    const domesticLeague = async teamId => {
+      if (leagueOfTeam.has(teamId)) return leagueOfTeam.get(teamId);
+      let out = null;
+      try {
+        const lgs = await getRaw(`leagues?team=${teamId}&season=${season}`);
+        const dom = lgs.filter(x => x.league?.type === "League");
+        const pick = dom.find(x => !/champions|europa|conference|libertadores|sudamericana|afc|caf/i.test(x.league?.name || "")) || dom[0];
+        if (pick) out = { id: pick.league.id, name: pick.league.name };
+      } catch {}
+      leagueOfTeam.set(teamId, out);
+      return out;
+    };
+    const tableCache = new Map();
+    const tableRows = async lid => {
+      if (tableCache.has(lid)) return tableCache.get(lid);
+      let rows = [];
+      try {
+        const t = await getRaw(`standings?league=${lid}&season=${season}`);
+        rows = (t[0]?.league?.standings || []).filter(Array.isArray).flat();
+      } catch {}
+      tableCache.set(lid, rows);
+      return rows;
+    };
+    const rowFor = (rows, id) => rows.filter(r => String(r.team?.id) === String(id)).sort((a, b) => (b.all?.played || 0) - (a.all?.played || 0))[0] || null;
+    const rec = x => ({ p: x?.played || 0, w: x?.win || 0, d: x?.draw || 0, l: x?.lose || 0, gf: x?.goals?.for || 0, ga: x?.goals?.against || 0 });
+    const txt = r => `W${r.w} D${r.d} L${r.l}`;
+    const results = [];
+    for (const [hn, an] of pairs) {
+      const base = { home: hn, away: an, available: false };
+      try {
+        const [h, a] = [await findTeam(hn), await findTeam(an)];
+        if (!h || !a) { results.push({ ...base, homeLogo: h?.logo || null, awayLogo: a?.logo || null, reason: "Team not found" }); continue; }
+        const lg = await domesticLeague(h.id);
+        if (!lg) { results.push({ ...base, homeLogo: h.logo, awayLogo: a.logo, reason: "No league table found" }); continue; }
+        const rows = await tableRows(lg.id);
+        const hr = rowFor(rows, h.id), ar = rowFor(rows, a.id);
+        if (!hr || !ar) { results.push({ ...base, homeLogo: h.logo, awayLogo: a.logo, league: lg.name, reason: "Not in the same league table" }); continue; }
+        const H = rec(hr.home), A = rec(ar.away);
+        if (!H.p || !A.p) { results.push({ ...base, homeLogo: h.logo, awayLogo: a.logo, league: lg.name, reason: "Not enough games yet" }); continue; }
+        const hppg = (3 * H.w + H.d) / H.p, appg = (3 * A.w + A.d) / A.p;
+        const hgd = (H.gf - H.ga) / H.p, agd = (A.gf - A.ga) / A.p;
+        const diff = (hppg - appg) + 0.35 * (hgd - agd);
+        const pick = diff > 0.45 ? "H" : diff < -0.45 ? "A" : "D";
+        const hx = (H.gf / H.p + A.ga / A.p) / 2, ax = (A.gf / A.p + H.ga / H.p) / 2;
+        let gh = Math.round(hx), ga = Math.round(ax);
+        if (pick === "H" && gh <= ga) gh = ga + 1;
+        if (pick === "A" && ga <= gh) ga = gh + 1;
+        if (pick === "D") { gh = ga = Math.round((hx + ax) / 2); }
+        gh = Math.min(gh, 5); ga = Math.min(ga, 5);
+        const abs = Math.abs(diff);
+        results.push({
+          home: hn, away: an, available: true, league: lg.name, leagueId: lg.id,
+          homeLogo: h.logo, awayLogo: a.logo, homeName: h.name, awayName: a.name,
+          pick, score: [gh, ga], conf: abs > 1 ? "strong" : abs > 0.45 ? "lean" : "tight", diff: Math.round(diff * 100) / 100,
+          homeRec: H, awayRec: A, homeRecText: `Home ${txt(H)}`, awayRecText: `Away ${txt(A)}`,
+          homePpg: Math.round(hppg * 100) / 100, awayPpg: Math.round(appg * 100) / 100,
+          reason: `${h.name} ${hppg.toFixed(1)} pts per game at home, ${a.name} ${appg.toFixed(1)} away`,
+        });
+      } catch (e) {
+        results.push({ ...base, reason: "Could not read the data" });
+      }
+    }
+    res.setHeader("Cache-Control", "public, s-maxage=1800, stale-while-revalidate=1800");
+    return res.status(200).json({ season, results });
+  }
+
   if (mode === "teamtrajectory") {
     if (!teamId) return res.status(400).json({ error: "teamId required" });
     const hdr = { "x-apisports-key": apiKey };
