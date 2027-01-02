@@ -14796,6 +14796,306 @@ function GameweekStatsGraphic() {
   );
 }
 
+// ─── PREDICTION REEL / FRIDAY PICKS (animated, for screen-recording) ─────────
+// Vertical 9:16 stage: the chosen curated matches with empty boxes that fill in one by one.
+// "Suggest picks" reads each team's home and away league record and proposes a result and score; every pick can be edited.
+function PredictionReelGraphic({ supabase }) {
+  const ukToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  const [source, setSource] = useState("weekly");
+  const [date, setDate] = useState(ukToday());
+  const [toDate, setToDate] = useState("");
+  const [rows, setRows] = useState([]);
+  const [selected, setSelected] = useState({});
+  const [scores, setScores] = useState({});
+  const [info, setInfo] = useState({});
+  const [paste, setPaste] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [analysing, setAnalysing] = useState(false);
+  const [error, setError] = useState("");
+  const [crests, setCrests] = useState({});
+  const [shown, setShown] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [full, setFull] = useState(false);
+  const [secs, setSecs] = useState(1.4);
+  const [sound, setSound] = useState(true);
+  const [revealMode, setRevealMode] = useState("both");
+  const [showRec, setShowRec] = useState(true);
+  const [customTitle, setCustomTitle] = useState("");
+  const [vp, setVp] = useState({ w: 400, h: 800 });
+  const timer = useRef(null);
+  const startT = useRef(null);
+  const audio = useRef(null);
+  const boxRef = useRef(null);
+  const [boxW, setBoxW] = useState(400);
+
+  useEffect(() => {
+    const on = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    on(); window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => setBoxW(el.offsetWidth || 400));
+    ro.observe(el); setBoxW(el.offsetWidth || 400);
+    return () => ro.disconnect();
+  }, [rows.length]);
+  useEffect(() => () => { if (timer.current) clearInterval(timer.current); if (startT.current) clearTimeout(startT.current); }, []);
+
+  const tables = source === "all" ? ["leaderboard_fixtures", "euro_fixtures", "monday_fixtures", "daily_fixtures"] : source === "euro" ? ["euro_fixtures"] : source === "monday" ? ["monday_fixtures"] : source === "daily" ? ["daily_fixtures"] : ["leaderboard_fixtures"];
+  const load = async () => {
+    setLoading(true); setError(""); setShown(0);
+    try {
+      let data = [];
+      for (const t of tables) {
+        const r = await supabase.from(t).select("home_team, away_team, kickoff");
+        if (r.error) { setError(r.error.message || "Could not load the matches."); setLoading(false); return; }
+        data = data.concat(r.data || []);
+      }
+      const dayOf = (k) => new Date(k).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+      const last = toDate || date;
+      const list = data.filter(r => r.home_team && r.away_team && r.kickoff && dayOf(r.kickoff) >= date && dayOf(r.kickoff) <= last)
+        .sort((a, b) => new Date(a.kickoff) - new Date(b.kickoff)).slice(0, 40);
+      const sel = {}; list.forEach((_, i) => { sel[i] = i < 10; });
+      setRows(list); setSelected(sel); setScores({}); setInfo({});
+      if (!list.length) setError("No matches found for those dates on this board. Check the dates and the board.");
+    } catch (e) { setError(e.message || "Could not load the matches."); }
+    setLoading(false);
+  };
+
+  const view = rows.map((r, i) => ({ ...r, i })).filter(r => selected[r.i]).slice(0, 16);
+  const crestKey = view.map(r => `${r.home_team}|${r.away_team}`).join(";");
+  useEffect(() => {
+    let cancelled = false;
+    const names = [...new Set(view.flatMap(r => [cmFix(r.home_team), cmFix(r.away_team)]))].filter(Boolean);
+    (async () => {
+      const found = {};
+      for (const n of names) {
+        if (n in CM_CREST_CACHE) { if (CM_CREST_CACHE[n]) found[n] = CM_CREST_CACHE[n]; continue; }
+        if (n.length < 3) { CM_CREST_CACHE[n] = null; continue; }
+        try {
+          const r = await fetch(`/api/team-stats?mode=teamsearch&query=${encodeURIComponent(n)}`);
+          const d = await r.json();
+          const q = n.toLowerCase(); const norm = (x) => (x || "").toLowerCase();
+          const hit = (d.teams || []).find(t => norm(t.name) === q)
+            || (d.teams || []).find(t => !/ (w|u\d+|ii)$/i.test(t.name || "") && (norm(t.name).startsWith(q) || q.startsWith(norm(t.name))) && norm(t.name).length >= 4);
+          CM_CREST_CACHE[n] = hit?.logo || null;
+          if (hit?.logo) found[n] = hit.logo;
+        } catch { /* initials */ }
+        if (cancelled) return;
+      }
+      if (!cancelled) setCrests(c => ({ ...c, ...found }));
+    })();
+    return () => { cancelled = true; };
+  }, [crestKey]);
+
+  const key = (i) => String(i);
+  const setScore = (i, side, v) => setScores(s => ({ ...s, [key(i)]: { ...(s[key(i)] || {}), [side]: v.replace(/\D/g, "").slice(0, 2) } }));
+  const applyPaste = () => {
+    const lines = paste.split(/\n+/).map(l => l.trim()).filter(Boolean);
+    const next = {};
+    lines.forEach((l, k) => { const m = l.match(/(\d+)\s*[-:–]\s*(\d+)/); if (m && k < view.length) next[key(view[k].i)] = { h: m[1], a: m[2] }; });
+    setScores(next);
+  };
+  const scoreText = (i) => { const s = scores[key(i)]; return s && s.h !== undefined && s.h !== "" && s.a !== undefined && s.a !== "" ? `${s.h}-${s.a}` : ""; };
+  const outcomeOf = (i) => { const s = scores[key(i)]; if (!s || s.h === "" || s.a === "" || s.h === undefined || s.a === undefined) return ""; const h = +s.h, a = +s.a; return h > a ? "H" : h < a ? "A" : "D"; };
+
+  const suggest = async () => {
+    if (!view.length) return;
+    setAnalysing(true); setError("");
+    try {
+      const r = await fetch(`/api/team-stats?mode=fridaypicks&matches=${encodeURIComponent(JSON.stringify(view.map(v => [cmFix(v.home_team), cmFix(v.away_team)])))}`);
+      const d = await r.json();
+      if (!d.results) throw new Error(d.error || "No data");
+      const nextInfo = {}, nextScores = {}, logos = {};
+      d.results.forEach((x, k) => {
+        const i = view[k].i;
+        nextInfo[key(i)] = x;
+        if (x.available) nextScores[key(i)] = { h: String(x.score[0]), a: String(x.score[1]) };
+        if (x.homeLogo) logos[cmFix(view[k].home_team)] = x.homeLogo;
+        if (x.awayLogo) logos[cmFix(view[k].away_team)] = x.awayLogo;
+      });
+      setInfo(s => ({ ...s, ...nextInfo }));
+      setScores(s => ({ ...s, ...nextScores }));
+      setCrests(c => ({ ...logos, ...c }));
+      const missing = d.results.filter(x => !x.available).length;
+      if (missing) setError(`${missing} match(es) had no home/away data (${d.results.filter(x => !x.available).map(x => `${x.home} v ${x.away}: ${x.reason}`).join("; ")}). Type those scores yourself.`);
+    } catch (e) { setError(e.message || "Could not read the records. Try again in a minute."); }
+    setAnalysing(false);
+  };
+
+  const tick = () => {
+    if (!sound) return;
+    try {
+      const A = window.AudioContext || window.webkitAudioContext;
+      if (!audio.current) audio.current = new A();
+      const c = audio.current; if (c.state === "suspended") c.resume();
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = "triangle"; o.frequency.value = 740 + Math.random() * 160;
+      g.gain.setValueAtTime(0.0001, c.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.3, c.currentTime + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.2);
+      o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 0.22);
+    } catch { /* no sound */ }
+  };
+  const stop = () => {
+    if (timer.current) clearInterval(timer.current);
+    if (startT.current) clearTimeout(startT.current);
+    timer.current = null; startT.current = null; setPlaying(false);
+  };
+  const play = (goFull) => {
+    stop(); setShown(0);
+    if (goFull) setFull(true);
+    setPlaying(true);
+    let n = 0;
+    startT.current = setTimeout(() => {
+      timer.current = setInterval(() => {
+        n += 1; setShown(n); tick();
+        if (n >= view.length) { clearInterval(timer.current); timer.current = null; setPlaying(false); }
+      }, Math.max(300, secs * 1000));
+    }, 1200);
+  };
+
+  const dayName = new Date(date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long" }).toUpperCase();
+  const title = (customTitle.trim() || (toDate && toDate !== date ? "THIS WEEKEND" : dayName)).toUpperCase();
+  const n = view.length || 1;
+  const stageH = full ? Math.max(1920, Math.round(1080 * vp.h / Math.max(vp.w, 1))) : 1920;
+  const listTop = 470, listAvail = stageH - listTop - 230;
+  const rowH = Math.min(176, Math.floor(listAvail / n));
+  const nameFs = Math.min(60, Math.round(rowH * 0.44));
+  const crestPx = Math.min(84, Math.round(rowH * 0.62));
+  const boxPx = 190;
+  const listOffset = Math.max(0, Math.floor((listAvail - n * rowH) / 3));
+  const recOn = showRec && rowH >= 104;
+  const FONT = "'Barlow Condensed','Oswald','Arial Narrow',Inter,sans-serif";
+  const OUT_LABEL = { H: "HOME", D: "DRAW", A: "AWAY" };
+
+  const renderStage = (scale) => (
+    <div style={{ width: 1080 * scale, height: stageH * scale, overflow: "hidden", position: "relative", borderRadius: full ? 0 : 14, background: "#060913" }}>
+      <style>{`@keyframes d433pop{0%{transform:scale(.4);opacity:0}55%{transform:scale(1.18);opacity:1}100%{transform:scale(1);opacity:1}}@keyframes d433glow{0%,100%{opacity:.75}50%{opacity:1}}`}</style>
+      <div style={{ width: 1080, height: stageH, transform: `scale(${scale})`, transformOrigin: "top left", position: "absolute", top: 0, left: 0, fontFamily: FONT, color: "#fff", background: "linear-gradient(180deg,#0b1226 0%,#070b16 55%,#05080f 100%)" }}>
+        <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 14, background: "linear-gradient(90deg,#4ade80,#fbbf24,#a78bfa)" }} />
+        <div style={{ position: "absolute", inset: 0, background: "radial-gradient(ellipse 75% 32% at 50% 0%,rgba(245,197,24,.42),rgba(245,197,24,0) 70%)", animation: "d433glow 3s ease-in-out infinite" }} />
+        <div style={{ position: "absolute", inset: 0, background: "conic-gradient(from 200deg at 22% -6%,transparent 0 8%,rgba(96,165,250,.16) 9% 11%,transparent 12% 100%),conic-gradient(from 150deg at 78% -6%,transparent 0 8%,rgba(96,165,250,.16) 9% 11%,transparent 12% 100%)" }} />
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 230, background: "linear-gradient(0deg,rgba(34,197,94,.30),rgba(34,197,94,0))" }} />
+        <div style={{ textAlign: "center", paddingTop: 58 }}>
+          <svg width="150" height="110" viewBox="0 0 150 110" style={{ filter: "drop-shadow(0 0 22px rgba(245,197,24,.7))" }}>
+            <path d="M12 96 L4 30 L42 58 L75 8 L108 58 L146 30 L138 96 Z" fill="#fbbf24" stroke="#b45309" strokeWidth="4" strokeLinejoin="round" />
+            <circle cx="4" cy="28" r="8" fill="#fde68a" /><circle cx="75" cy="8" r="9" fill="#fde68a" /><circle cx="146" cy="28" r="8" fill="#fde68a" />
+          </svg>
+          <div style={{ fontSize: title.length > 9 ? 150 : 190, fontWeight: 900, letterSpacing: 10, lineHeight: 0.95, marginTop: 6, textShadow: "0 6px 30px rgba(0,0,0,.6)" }}>{title}</div>
+          <div style={{ fontSize: 60, fontWeight: 900, letterSpacing: 12, color: "#fbbf24", marginTop: 10 }}>DEEP433 PREDICTIONS</div>
+        </div>
+        <div style={{ position: "absolute", left: 36, right: 36, top: listTop + listOffset }}>
+          {view.map((r, k) => {
+            const on = k < shown; const st = scoreText(r.i); const oc = outcomeOf(r.i); const inf = info[key(r.i)];
+            const hn = cmFix(r.home_team), an = cmFix(r.away_team);
+            const fs = (nm) => nameFs * (nm.length > 13 ? 0.66 : nm.length > 10 ? 0.8 : 1);
+            const goldH = on && oc === "H" && revealMode !== "score", goldA = on && oc === "A" && revealMode !== "score";
+            const nameStyle = (nm, gold) => ({ fontSize: fs(nm), fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.02, color: gold ? "#fde047" : "#fff", textShadow: gold ? "0 0 26px rgba(251,191,36,.7)" : "none" });
+            const recStyle = { fontSize: Math.max(22, Math.round(rowH * 0.2)), fontWeight: 700, color: "#94a3b8", whiteSpace: "nowrap", letterSpacing: 1, marginTop: 4 };
+            const boxText = revealMode === "outcome" ? (oc ? OUT_LABEL[oc] : "") : st;
+            const boxFs = revealMode === "outcome" ? Math.min(52, rowH * 0.36) : Math.min(96, rowH * 0.56);
+            return (
+              <div key={r.i} style={{ height: rowH - 8, marginBottom: 8, display: "grid", gridTemplateColumns: `minmax(0,1fr) auto ${boxPx}px auto minmax(0,1fr)`, alignItems: "center", gap: 12, padding: "0 18px", borderRadius: 16, background: k % 2 ? "rgba(255,255,255,.05)" : "rgba(255,255,255,.09)", border: `1px solid ${on && oc ? "rgba(251,191,36,.28)" : "rgba(255,255,255,.08)"}` }}>
+                <div style={{ textAlign: "right", minWidth: 0 }}>
+                  <div style={nameStyle(hn, goldH)}>{hn}</div>
+                  {recOn && inf?.available && <div style={recStyle}>{inf.homeRecText}</div>}
+                </div>
+                <CMCrest name={hn} url={crests[hn]} size={crestPx} />
+                <div style={{ height: rowH * 0.7, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", background: on ? "linear-gradient(180deg,#fde047,#f59e0b)" : "rgba(251,191,36,.14)", border: `3px solid ${on ? "#fde68a" : "rgba(251,191,36,.45)"}`, color: "#0b1020", fontSize: boxFs, fontWeight: 900, letterSpacing: revealMode === "outcome" ? 2 : 0, boxShadow: on ? "0 0 34px rgba(251,191,36,.55)" : "none" }}>
+                  {on && boxText ? <span style={{ display: "inline-block", animation: "d433pop .45s ease-out" }}>{boxText}</span> : ""}
+                </div>
+                <CMCrest name={an} url={crests[an]} size={crestPx} />
+                <div style={{ textAlign: "left", minWidth: 0 }}>
+                  <div style={nameStyle(an, goldA)}>{an}</div>
+                  {recOn && inf?.available && <div style={recStyle}>{inf.awayRecText}</div>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ position: "absolute", bottom: 46, left: 0, right: 0, textAlign: "center", fontSize: 40, fontWeight: 700, letterSpacing: 9, color: "#cbd5e1" }}>DEEP433 · ONLY ON DEEP433</div>
+      </div>
+    </div>
+  );
+
+  const inlineScale = Math.min(boxW, 420) / 1080;
+  const fullScale = Math.min(vp.w / 1080, vp.h / stageH);
+  const inp = { background: "#1a1a24", border: "1.5px solid #2a2a3a", borderRadius: 8, color: "#f0f0f0", fontSize: 13, padding: "7px 8px", fontFamily: "inherit" };
+  const btn = (on) => ({ background: on ? "#4ade8022" : "none", border: `1px solid ${on ? "#4ade80" : "#2a2a3a"}`, borderRadius: 8, color: on ? "#4ade80" : "#e2e8f0", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700, padding: "6px 10px" });
+  const nSel = view.length;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ fontSize: 11, color: "#e2e8f0" }}>An animated reel of curated matches: empty boxes fill in one by one. Load the matches (a date or a range such as Friday to Sunday), tick up to 10 to 16, press Suggest picks to get a result and score for each from the teams' home and away league records, change anything you disagree with, then press Play full screen and screen-record your phone. Tap the screen when it finishes to leave full screen.</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {[["weekly", "Season League"], ["daily", "Daily"], ["monday", "Monday"], ["euro", "Europe"], ["all", "All boards"]].map(([v, l]) => <button key={v} onClick={() => setSource(v)} style={btn(source === v)}>{l}</button>)}
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <label style={{ fontSize: 11, color: "#94a3b8" }}>From <input type="date" value={date} onChange={e => setDate(e.target.value)} style={inp} /></label>
+        <label style={{ fontSize: 11, color: "#94a3b8" }}>To (optional) <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} style={inp} /></label>
+        <input value={customTitle} onChange={e => setCustomTitle(e.target.value)} placeholder={`Title (blank = ${toDate && toDate !== date ? "THIS WEEKEND" : dayName})`} style={{ ...inp, width: 190 }} />
+        <button onClick={load} disabled={loading} style={{ background: "#4ade80", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 900, padding: "8px 14px" }}>{loading ? "Loading..." : "Load matches"}</button>
+      </div>
+      {error && <div style={{ color: "#fbbf24", fontSize: 13 }}>{error}</div>}
+      {rows.length > 0 && (
+        <>
+          <div style={{ fontSize: 12, color: "#94a3b8" }}>Tick the matches for the reel ({nSel} ticked, up to 16 fit; 10 is the usual). Scores are home then away.</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+            {rows.map((r, i) => {
+              const inf = info[key(i)];
+              return (
+                <div key={i} style={{ opacity: selected[i] ? 1 : 0.45 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "22px 1fr 46px 46px 1fr", gap: 6, alignItems: "center", fontSize: 13 }}>
+                    <input type="checkbox" checked={!!selected[i]} onChange={e => setSelected(s => ({ ...s, [i]: e.target.checked }))} />
+                    <span style={{ textAlign: "right", color: "#f0f0f0", fontWeight: 700 }}>{cmFix(r.home_team)}</span>
+                    <input inputMode="numeric" value={scores[key(i)]?.h ?? ""} onChange={e => setScore(i, "h", e.target.value)} style={{ ...inp, textAlign: "center", padding: "6px 2px" }} />
+                    <input inputMode="numeric" value={scores[key(i)]?.a ?? ""} onChange={e => setScore(i, "a", e.target.value)} style={{ ...inp, textAlign: "center", padding: "6px 2px" }} />
+                    <span style={{ color: "#f0f0f0", fontWeight: 700 }}>{cmFix(r.away_team)}</span>
+                  </div>
+                  {inf?.available && <div style={{ fontSize: 11, color: "#94a3b8", marginLeft: 28 }}>{inf.reason} · {inf.homeRecText} · {inf.awayRecText} · {inf.conf === "tight" ? "tight call" : inf.conf === "strong" ? "strong lean" : "lean"}</div>}
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <button onClick={suggest} disabled={analysing || !nSel} style={{ background: "#fbbf24", border: "none", borderRadius: 8, color: "#1a1306", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 900, padding: "9px 14px" }}>{analysing ? "Reading records (about 15 seconds)..." : "Suggest picks from home/away records"}</button>
+          </div>
+          <div style={{ fontSize: 12, color: "#94a3b8" }}>Or paste one score per line in the ticked order, like 2-1:</div>
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <textarea value={paste} onChange={e => setPaste(e.target.value)} rows={3} placeholder={"2-1\n1-1\n0-2"} style={{ ...inp, width: 110, resize: "vertical" }} />
+            <button onClick={applyPaste} style={btn(false)}>Use pasted scores</button>
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ fontSize: 12, color: "#e2e8f0" }}>Reel shows:</span>
+            {[["both", "Winner + score"], ["outcome", "Result only"], ["score", "Score only"]].map(([v, l]) => <button key={v} onClick={() => setRevealMode(v)} style={btn(revealMode === v)}>{l}</button>)}
+            <button onClick={() => setShowRec(x => !x)} style={btn(showRec)}>{showRec ? "Records on" : "Records off"}</button>
+          </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <label style={{ fontSize: 12, color: "#e2e8f0" }}>Seconds per pick <input type="number" min="0.4" max="5" step="0.2" value={secs} onChange={e => setSecs(Number(e.target.value) || 1.4)} style={{ ...inp, width: 64 }} /></label>
+            <button onClick={() => setSound(x => !x)} style={btn(sound)}>{sound ? "🔊 Sound on" : "🔇 Sound off"}</button>
+          </div>
+          <div ref={boxRef} style={{ width: "100%", maxWidth: 420 }}>
+            {!full && renderStage(inlineScale)}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button onClick={() => play(true)} style={{ background: "linear-gradient(135deg,#4ade80,#22c55e)", border: "none", borderRadius: 8, color: "#0a0f0a", cursor: "pointer", fontFamily: "inherit", fontSize: 15, fontWeight: 900, padding: "11px 16px" }}>▶ Play full screen</button>
+            <button onClick={() => play(false)} style={btn(false)}>Preview here</button>
+            <button onClick={() => { stop(); setShown(0); }} style={btn(false)}>Reset</button>
+            <button onClick={() => { stop(); setShown(view.length); }} style={btn(false)}>Show all</button>
+          </div>
+        </>
+      )}
+      {full && (
+        <div onClick={() => { if (!playing) { setFull(false); } }} style={{ position: "fixed", inset: 0, zIndex: 99999, background: "#000", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          {renderStage(fullScale)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const TEAMTRAJ_ROWS = [
   ["League position", "position", true], ["Before the split", "regularPosition", true], ["Gap to 1st", "gapToFirst", true], ["Points", "points"], ["Points per game", "ppg"],
   ["Goals scored", "goalsFor"], ["Goals per game", "gfpg"],
@@ -16755,7 +17055,7 @@ const LAB_META = {
   timing: ["Goal Timing", "clock", "matches"], fixtureresults: ["Fixtures", "calendar", "matches"], watchalong: ["Listen Along", "mic", "matches"],
   beyondscoresheet: ["Beyond Scoresheet", "target", "matches"], recap: ["Recap", "list", "matches"], bracket: ["Bracket", "trophy", "matches"],
   h2h: ["Player H2H", "swords", "players"], combinedxi: ["Combined XI", "star", "matches"], startingxi: ["Starting XI", "list", "matches"], leaguexi: ["League XI", "star", "players"], europexi: ["Europe XI", "star", "players"], worldxi: ["World XI", "star", "players"], formcard: ["Form Card", "chart", "matches"], player: ["Ratings", "star", "players"], playertrajectory: ["Trajectory", "chart", "players"], teamtrajectory: ["Team Trajectory", "chart", "teams"],
-  glove: ["Golden Glove", "shield", "players"], gameweekrating: ["GW Rating", "star", "players"], gameweektop: ["GW Top Rated", "star", "players"], gameweekstats: ["GW Stats", "chart", "players"], valuation: ["Valuation", "target", "players"],
+  glove: ["Golden Glove", "shield", "players"], gameweekrating: ["GW Rating", "star", "players"], gameweektop: ["GW Top Rated", "star", "players"], gameweekstats: ["GW Stats", "chart", "players"], predictionreel: ["Prediction Reel", "list", "matches"], valuation: ["Valuation", "target", "players"],
   transfer: ["Transfer Fit", "swap", "players"], transferalert: ["Transfer Alerts", "swap", "players"], euroassists: ["Europe Players", "target", "players"],
   teamofweek: ["Team of Week", "star", "players"], percentileradar: ["Percentile Radar", "target", "players"], positionradar: ["Position Radar", "target", "players"],
   zoneofinfluence: ["Zone of Influence", "grid", "players"], advancedstats: ["Pass / GK / Def", "chart", "players"], awardrace: ["Award Race", "trophy", "players"],
@@ -16850,6 +17150,7 @@ export default function DataGraphics({ history = [], supabase }) {
     { id: "matchresults", label: "📊 Match Results (how predictions went)" },
     { id: "resultsroundup", label: "🔥 Results Roundup (best and toughest matches)" },
     { id: "curatedmatches", label: "📋 Curated Matches Cards" },
+    { id: "predictionreel", label: "🎬 Prediction Reel (animated, screen-record)" },
     { id: "h2h",      label: "🆚 Player H2H" },
     { id: "matchh2h", label: "📋 Match H2H" },
     { id: "motm", label: "⭐ Highest Rated Player" },
@@ -16937,6 +17238,7 @@ export default function DataGraphics({ history = [], supabase }) {
       {activeSection === "matchresults" && <ResultsGraphic key={board} supabase={supabase} />}
       {activeSection === "resultsroundup" && <RoundupGraphic key={board} supabase={supabase} />}
       {activeSection === "curatedmatches" && <CuratedMatchesGraphic supabase={supabase} />}
+      {activeSection === "predictionreel" && <PredictionReelGraphic supabase={supabase} />}
       {activeSection === "h2h"      && <PlayerH2HGraphic />}
       {activeSection === "matchh2h" && <MatchH2HGraphic />}
       {activeSection === "motm" && <ManOfMatchGraphic />}
