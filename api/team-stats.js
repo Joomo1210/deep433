@@ -57,6 +57,20 @@ export default async function handler(req, res) {
   const { mode, leagueId, teamId, query } = req.query;
   const apiKey = process.env.API_FOOTBALL_KEY;
 
+  // ── Crest image proxy: same-origin copy of an API-Football image so the reel can be recorded as a video ──
+  if (mode === "crest") {
+    try {
+      const u = new URL(String(req.query.url || ""));
+      if (u.protocol !== "https:" || u.hostname !== "media.api-sports.io") return res.status(400).json({ error: "bad url" });
+      const r = await fetch(u.toString());
+      if (!r.ok) return res.status(404).json({ error: "not found" });
+      const buf = Buffer.from(await r.arrayBuffer());
+      res.setHeader("Content-Type", r.headers.get("content-type") || "image/png");
+      res.setHeader("Cache-Control", "public, max-age=86400, s-maxage=2592000");
+      return res.status(200).send(buf);
+    } catch (e) { return res.status(500).json({ error: e.message }); }
+  }
+
   // ── Team name search ──
   // ── League search (any of API-Football's 1000+ leagues, not just our curated 7) ──
   // ── Best of Europe: top 2 teams from each of the 5 major leagues, last completed season ──
